@@ -1,0 +1,9 @@
+/target/
+**/*.rs.bk
+.DS_Store
+*.swp
+*.swo
+*~
+.env
+settings.json
+extensions.json

@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>RustCode — UI Redesign Demo</title>
+<style>
+:root{
+  --bg:#17191d;--chrome:#1c1f24;--panel:#202329;--panel2:#242830;
+  --editor:#191b20;--line:#30343d;--text:#e4e7ec;--muted:#9299a5;
+  --soft:#b8bec8;--accent:#4d9de0;--accent2:#72b7ef;--green:#8bc98b;
+  --orange:#d99a68;--red:#d87878;--yellow:#d7bd72;--radius:7px;
+}
+*{box-sizing:border-box}html,body{height:100%;margin:0;background:var(--bg);color:var(--text);font:13px/1.45 Inter,"Segoe UI",Arial,sans-serif}
+button,input{font:inherit}button{color:inherit}
+.app{height:100vh;min-height:620px;display:flex;flex-direction:column;overflow:hidden;background:var(--bg)}
+.titlebar{height:43px;flex:none;position:relative;background:#1b1e23;border-bottom:1px solid var(--line);display:flex;align-items:center;padding:0 14px;gap:20px}
+.brand-mark{width:25px;height:25px;border:1.5px solid #c6ccd5;border-radius:5px;display:grid;place-items:center;font-weight:800;font-size:12px;letter-spacing:-1px;color:#e8edf4;background:linear-gradient(145deg,#2d333b,#171a1f);box-shadow:inset 0 0 0 1px #ffffff0b}
+.menus{display:flex;gap:17px;color:#c4c9d1;position:relative;z-index:1}.menus span{cursor:pointer}.menus span:hover{color:white}
+.title-center{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);display:grid;place-items:center}
+.window-actions{display:flex;gap:18px;color:#aeb5bf;font-size:15px;margin-left:auto;position:relative;z-index:1}
+.workspace{display:flex;flex:1;min-height:0}
+.activity{width:48px;flex:none;background:#1c1f24;border-right:1px solid var(--line);display:flex;flex-direction:column;align-items:center;padding:8px 0;gap:7px}
+.activity button{border:0;background:transparent;color:#929aa6;width:36px;height:38px;border-radius:6px;cursor:pointer;font-size:18px}
+.activity button:hover,.activity button.active{background:#2a3039;color:#f2f5f8}
+.activity button.active{box-shadow:inset 2px 0 var(--accent)}
+.activity .bottom{margin-top:auto}
+.main{display:flex;flex:1;min-width:0;min-height:0;flex-direction:column}
+.top-area{display:flex;flex:1;min-height:0}
+.side-panel{width:285px;flex:none;background:var(--panel);border-right:1px solid var(--line);display:flex;flex-direction:column;min-width:220px}
+.panel-head{height:43px;display:flex;align-items:center;justify-content:space-between;padding:0 15px;border-bottom:1px solid var(--line);font-weight:650}
+.panel-head small{color:var(--muted);font-weight:400}
+.panel-content{padding:12px;overflow:auto;flex:1}
+.filter{height:31px;width:100%;background:#191c21;border:1px solid #3b424d;border-radius:5px;color:var(--text);padding:0 9px;outline:none}
+.filter:focus{border-color:var(--accent)}
+.section-label{font-size:11px;text-transform:uppercase;letter-spacing:.07em;color:var(--muted);margin:17px 0 8px}
+.tree-row{height:29px;display:flex;align-items:center;gap:8px;padding:0 8px;border-radius:4px;color:#d2d7df;cursor:pointer}
+.tree-row:hover{background:#2b3038}.tree-row.selected{background:#303b49;color:white}
+.tree-row.indent{padding-left:27px}.tree-row.deep{padding-left:48px}
+.file-icon{width:16px;text-align:center;color:#aebdcb}.folder{color:#91b8d5}
+.window{flex:1;min-width:0;display:flex;flex-direction:column;background:var(--editor)}
+.editor-tabs{height:43px;display:flex;align-items:stretch;background:#202329;border-bottom:1px solid var(--line);gap:2px;padding-left:10px}
+.tab{padding:0 14px;display:flex;align-items:center;gap:9px;color:#aeb5bf;border-right:1px solid var(--line);cursor:pointer}
+.tab.active{background:var(--editor);color:#f0f2f5;border-top:2px solid var(--accent)}
+.tab-close{color:#8d96a2;margin-left:8px}
+.editor-toolbar{height:35px;display:flex;align-items:center;padding:0 17px;color:var(--muted);font-size:12px;border-bottom:1px solid #252930}
+.editor-actions{margin-left:auto;display:flex;gap:15px;color:#c4cbd4;font-size:14px}
+.code{padding:17px 0;overflow:auto;flex:1;font:16px/1.7 "JetBrains Mono","Cascadia Code",Consolas,monospace;white-space:pre}
+.line{display:flex;min-width:max-content}.num{width:58px;padding-right:17px;text-align:right;color:#68717e;user-select:none}
+.comment{color:#86ad7e;font-style:italic}.kw{color:#78b8e5}.fn{color:#d9c58a}.macro{color:#8fc8bd}.str{color:#d99b78}.punct{color:#d6dbe2}
+.right-panel{width:310px;flex:none;background:var(--panel);border-left:1px solid var(--line);display:flex;flex-direction:column}
+.agent-actions{display:flex;gap:6px;padding:12px;flex-wrap:wrap;border-bottom:1px solid var(--line)}
+.chip{border:1px solid #3a414b;background:#282d35;border-radius:5px;padding:5px 9px;color:#cbd1da;cursor:pointer}
+.chip:hover{border-color:#657487;background:#303741}
+.chat{padding:13px;display:flex;flex-direction:column;gap:12px;overflow:auto;flex:1}
+.message{border:1px solid #353b45;background:#252a32;border-radius:7px;padding:12px;color:#cbd1da}
+.message-head{font-size:11px;color:#9db7cc;margin-bottom:7px;font-weight:650}
+.prompt{margin:12px;border:1px solid #414955;border-radius:7px;background:#1b1f25;padding:10px}
+.prompt textarea{width:100%;height:70px;resize:vertical;background:transparent;border:0;outline:0;color:var(--text);font:inherit}
+.prompt-foot{display:flex;align-items:center;justify-content:space-between;color:var(--muted);font-size:11px}
+.primary{border:0;background:#3d8dcc;color:white;border-radius:5px;padding:6px 11px;cursor:pointer}
+.terminal{height:285px;flex:none;border-top:1px solid #34383e;background:#171717;display:flex;flex-direction:column;min-height:180px}
+.terminal-tabs{height:43px;flex:none;display:flex;align-items:stretch;gap:25px;padding:0 15px;border-bottom:1px solid #30343a;color:#aeb4bc;background:#1b1b1b}
+.terminal-tabs .chosen{color:#f0f2f5;border-bottom:2px solid #4aa5dc;height:43px;display:flex;align-items:center;font-weight:600}
+.terminal-tools{margin-left:auto;display:flex;align-items:center;gap:15px;color:#c0c6ce;white-space:nowrap}
+.terminal-tools .shell{display:flex;align-items:center;gap:7px;padding:0 8px}
+.terminal-tools button{border:0;background:transparent;color:inherit;font-size:17px;padding:2px;cursor:pointer}
+.terminal-body{padding:10px 17px;font:14px/1.55 "JetBrains Mono","Cascadia Code",Consolas,monospace;color:#d6d6d6;overflow:auto;background:#171717}
+.terminal-body .promptline{white-space:pre;min-width:max-content}
+.terminal-body .user{color:#42d6a0;font-weight:600}.terminal-body .path{color:#579fe8;font-weight:600}
+.terminal-body .command{color:#dedede}.terminal-body .hint{color:#8d96a2}
+.terminal-body .output{margin-top:12px;white-space:pre;min-width:max-content}
+.terminal-body .ln{color:#579fe8;font-weight:600}.terminal-body .diagnostic{color:#58a8ef;font-weight:600}
+.terminal-body .warning{color:#e1d84b;font-weight:700}.terminal-body .success{color:#43d5a0;font-weight:600}
+.terminal-body .muted-output{color:#aeb4bc}
+.terminal-body .cursor{display:inline-block;width:9px;height:16px;background:#d8d8d8;vertical-align:-3px;margin-left:3px}
+.status{height:23px;flex:none;background:#2d78ad;color:#f4f8fb;display:flex;align-items:center;justify-content:space-between;padding:0 10px;font-size:11px}
+.status-left,.status-right{display:flex;gap:17px}
+.hidden{display:none!important}
+.search-result,.extension,.setting-row{padding:11px 8px;border-bottom:1px solid #343943}
+.extension{display:flex;gap:10px;align-items:flex-start}
+.ext-icon{width:32px;height:32px;border-radius:6px;background:#34485b;display:grid;place-items:center;color:#dce9f5;font-weight:700}
+.ext-meta{flex:1}.ext-meta strong{display:block;font-weight:600}.muted{color:var(--muted);font-size:11px}
+.setting-row{display:flex;justify-content:space-between;align-items:center}
+.toggle{width:32px;height:17px;background:#3b424c;border-radius:20px;position:relative}.toggle:after{content:"";position:absolute;width:11px;height:11px;left:3px;top:3px;border-radius:50%;background:#d9dfe6}
+@media(max-width:1050px){.right-panel{width:265px}.side-panel{width:235px}.menus{gap:10px}.terminal-tabs{gap:13px}.terminal-tools{gap:9px}}
+@media(max-width:760px){.right-panel{display:none}.side-panel{width:210px}.menus span:nth-child(n+5){display:none}}
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="titlebar">
+    <nav class="menus"><span>File</span><span>Edit</span><span>Selection</span><span>View</span><span>Go</span><span>Run</span><span>Terminal</span><span>Help</span></nav>
+    <div class="title-center" aria-label="RustCode logo"><div class="brand-mark">RC</div></div>
+    <div class="window-actions"><span>⚙</span><span>⌕</span><span>—</span><span>□</span><span>×</span></div>
+  </header>
+  <div class="workspace">
+    <aside class="activity">
+      <button class="active" data-view="explorer" title="Explorer">▣</button>
+      <button data-view="search" title="Search">⌕</button>
+      <button data-view="extensions" title="Extensions">▦</button>
+      <button data-view="agent" title="Agent">✧</button>
+      <button title="Source Control">⑂</button><button title="Run">▷</button>
+      <button class="bottom" data-view="settings" title="Settings">⚙</button>
+    </aside>
+    <main class="main">
+      <div class="top-area">
+        <aside class="side-panel" id="sidePanel">
+          <div class="panel-head"><span id="panelTitle">Explorer</span><small id="panelTools">•••</small></div>
+          <div class="panel-content" id="panelContent">
+            <input class="filter" placeholder="Filter files…">
+            <div class="tree-row" style="margin-top:13px"><span>⌄</span><span class="folder">▰</span><strong>RustCode</strong></div>
+            <div class="tree-row indent"><span>›</span><span class="folder">▰</span>icons</div>
+            <div class="tree-row indent"><span>›</span><span class="folder">▰</span>logo</div>
+            <div class="tree-row indent"><span>⌄</span><span class="folder">▰</span>src</div>
+            <div class="tree-row deep selected"><span class="file-icon">◉</span>welcome.rs</div>
+            <div class="tree-row indent"><span class="file-icon">▣</span>Cargo.lock</div>
+            <div class="tree-row indent"><span class="file-icon">▰</span>Cargo.toml</div>
+            <div class="tree-row indent"><span class="file-icon">▤</span>README.md</div>
+            <div class="section-label">Open editors</div>
+            <div class="tree-row"><span class="file-icon">◉</span>welcome.rs</div>
+          </div>
+        </aside>
+        <section class="window">
+          <div class="editor-tabs"><div class="tab active">◉ <span>welcome.rs</span><span class="tab-close">×</span></div><div class="tab">⚙ <span>Settings</span><span class="tab-close">×</span></div><div class="tab">＋</div></div>
+          <div class="editor-toolbar"><span>src&nbsp; › &nbsp;welcome.rs</span><div class="editor-actions"><span>⌕</span><span style="color:#80c68c">▶</span><span>•••</span></div></div>
+          <div class="code">
+<div class="line"><span class="num">1</span><span class="comment">// Welcome to RustCode — a focused code editor</span></div>
+<div class="line"><span class="num">2</span><span class="comment">// Open a folder from Explorer to get started</span></div>
+<div class="line"><span class="num">3</span><span class="comment">// Shortcuts: Ctrl+Shift+P (Command Palette)</span></div>
+<div class="line"><span class="num">4</span><span class="comment">//             Ctrl+Shift+L (LLM Assistant)</span></div>
+<div class="line"><span class="num">5</span></div>
+<div class="line"><span class="num">6</span><span><span class="kw">fn</span> <span class="fn">main</span>() <span class="punct">{</span></span></div>
+<div class="line"><span class="num">7</span><span>&nbsp;&nbsp;&nbsp;&nbsp;<span class="macro">println!</span>(<span class="str">"Hello from RustCode!"</span>);</span></div>
+<div class="line"><span class="num">8</span><span class="punct">}</span></div>
+          </div>
+        </section>
+        <aside class="right-panel" id="agentPanel">
+          <div class="panel-head"><span>✧ &nbsp;Agent</span><small>＋ &nbsp;◷ &nbsp;⚙</small></div>
+          <div class="agent-actions"><button class="chip">Explain</button><button class="chip">Find Bugs</button><button class="chip">Refactor</button><button class="chip">Tests</button></div>
+          <div class="chat"><div class="message"><div class="message-head">RC &nbsp; Agent</div>Hi! I'm your RustCode assistant. Ask about your code, request a refactor, or get help debugging. Configure your model and API key in Editor Settings.</div></div>
+          <div class="prompt"><textarea placeholder="Ask anything… (Ctrl+Enter to send)"></textarea><div class="prompt-foot"><span>＋ &nbsp; Attach context</span><button class="primary">Send&nbsp; →</button></div></div>
+        </aside>
+      </div>
+      <section class="terminal">
+        <div class="terminal-tabs">
+          <span>Problems</span><span>Output</span><span>Debug Console</span><span class="chosen">Terminal</span><span>Ports</span><span>Comments</span>
+          <div class="terminal-tools">
+            <span class="shell">▣ &nbsp; bash <span class="hint">⌄</span></span>
+            <button title="New terminal">＋</button><button title="Split terminal">▥</button><button title="Kill terminal">▤</button><button title="More actions">⋯</button><span>|</span><button title="Maximize panel">▣</button><button title="Close panel">×</button>
+          </div>
+        </div>
+        <div class="terminal-body">
+          <div class="promptline"><span class="user">rishabh-kumar@rishabh-kumar-IdeaPad-Gaming-3-15ACH6</span>:<span class="path">/run/media/rishabh-kumar/Ubuntu/PersonalWork/CodeEditor</span>$ <span class="command">cargo run --release</span></div>
+          <div class="output">
+<span class="ln"> 74 │</span> pub struct ThemePalette {
+<span class="ln">    │</span>              <span class="diagnostic">──────────── field in this struct</span>
+<span class="muted-output"> ...</span>
+<span class="ln">101 │</span>     pub info: Color32,
+<span class="ln">    │</span>         <span class="warning">^^^^</span>
+<span class="ln">    │</span>
+<span class="muted-output">    = note: `ThemePalette` has derived impls for the traits `Clone` and `Debug`, but these are intentionally ignored</span>
+<span class="muted-output">      during dead code analysis</span>
+<br><span class="warning">warning:</span> `rustcode` (bin "rustcode") generated 3 warnings
+<span class="success">    Finished</span> `release` profile [optimized] target(s) in 0.72s
+<span class="success">     Running</span> `target/release/rustcode`
+          </div>
+          <div class="promptline"><span class="user">rishabh-kumar@rishabh-kumar-IdeaPad-Gaming-3-15ACH6</span>:<span class="path">/run/media/rishabh-kumar/Ubuntu/PersonalWork/CodeEditor</span>$<span class="cursor"></span></div>
+        </div>
+      </section>
+    </main>
+  </div>
+  <footer class="status"><div class="status-left"><span>⑂ main</span><span>⟳</span><span>RustCode</span><span>✓</span></div><div class="status-right"><span>Ln 9, Col 1</span><span>Spaces: 4</span><span>UTF-8</span><span>Rust</span><span>◉</span></div></footer>
+</div>
+<script>
+const views={
+ explorer:{title:"Explorer",tools:"•••",html:`<input class="filter" placeholder="Filter files…"><div class="tree-row" style="margin-top:13px"><span>⌄</span><span class="folder">▰</span><strong>RustCode</strong></div><div class="tree-row indent"><span>›</span><span class="folder">▰</span>icons</div><div class="tree-row indent"><span>›</span><span class="folder">▰</span>logo</div><div class="tree-row indent"><span>⌄</span><span class="folder">▰</span>src</div><div class="tree-row deep selected"><span class="file-icon">◉</span>welcome.rs</div><div class="tree-row indent"><span class="file-icon">▣</span>Cargo.lock</div><div class="tree-row indent"><span class="file-icon">▰</span>Cargo.toml</div><div class="tree-row indent"><span class="file-icon">▤</span>README.md</div><div class="section-label">Open editors</div><div class="tree-row"><span class="file-icon">◉</span>welcome.rs</div>`},
+ search:{title:"Search",tools:"◌　▤",html:`<input class="filter" placeholder="Search in files…"><input class="filter" style="margin-top:8px" placeholder="Replace"><div class="section-label">Search options</div><div class="tree-row">Aa &nbsp; Match case</div><div class="tree-row">ab &nbsp; Match whole word</div><div class="tree-row">.* &nbsp; Use regular expression</div><div class="section-label">No results yet</div><p class="muted">Enter a query and press Enter to search the workspace.</p>`},
+ extensions:{title:"Extensions",tools:"•••",html:`<input class="filter" placeholder="Search Extensions…"><div class="section-label">Installed · 16</div>${["Rust|Syntax highlighting and rust/cargo tools","Python|Syntax highlighting and Python runner","JavaScript|Node.js tools and language support","TypeScript|TypeScript language tools","C/C++|Compiler integration and debugging","Java|Java language support","Go|Go tools and runner","Shell Script|Bash syntax and runner","HTML|HTML language support","CSS|Stylesheet language support"].map(x=>{let a=x.split("|");return `<div class="extension"><div class="ext-icon">${a[0].slice(0,2).toUpperCase()}</div><div class="ext-meta"><strong>${a[0]}</strong><div class="muted">${a[1]}</div><div class="muted">rustcode · Enabled</div></div><span class="muted">⚙</span></div>`}).join("")}`},
+ settings:{title:"Settings",tools:"↗",html:`<input class="filter" placeholder="Search settings…"><div class="section-label">Commonly Used</div>${["Text Editor|Font, cursor, formatting and suggestions","Workbench|Appearance, layout and panels","Code Runner|Save before run, output and execution","Terminal|Shell, profiles and terminal behavior","LLM / API Key|Provider, model and credentials","Logo & Icons|Application branding and icon theme"].map(x=>{let a=x.split("|");return `<div class="setting-row"><div><strong>${a[0]}</strong><div class="muted">${a[1]}</div></div><span>›</span></div>`}).join("")}`}
+};
+document.querySelectorAll(".activity button[data-view]").forEach(btn=>btn.addEventListener("click",()=>{
+ const key=btn.dataset.view;document.querySelectorAll(".activity button").forEach(b=>b.classList.remove("active"));btn.classList.add("active");
+ if(key==="agent"){document.getElementById("sidePanel").classList.add("hidden");document.getElementById("agentPanel").classList.toggle("hidden");return}
+ document.getElementById("agentPanel").classList.remove("hidden");document.getElementById("sidePanel").classList.remove("hidden");
+ const v=views[key];document.getElementById("panelTitle").textContent=v.title;document.getElementById("panelTools").textContent=v.tools;document.getElementById("panelContent").innerHTML=v.html;
+}));
+</script>
+</body>
+</html>
