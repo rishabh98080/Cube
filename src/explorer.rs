@@ -1,6 +1,7 @@
 use crate::extensions::ExtensionRegistry;
 use crate::icons::{
-    draw_tree_icon_with_pack, icon_btn, paint_ui_icon, CustomIconPack, IconThemeKind, UiIcon,
+    apply_menu_popup_visuals, draw_tree_icon_with_pack, icon_btn, icon_menu_item, paint_ui_icon,
+    CustomIconPack, IconThemeKind, UiIcon,
 };
 use crate::theme::ThemePalette;
 use eframe::egui::{self, Color32, RichText};
@@ -174,17 +175,18 @@ impl ProjectExplorer {
                 }
                 paint_ui_icon(ui.painter(), mr.center(), UiIcon::MoreDots, 7.0, palette.text_muted);
                 mresp.on_hover_text("More Actions").context_menu(|ui| {
-                    if ui.button("Open Folder... (Ctrl+Shift+O)").clicked() {
+                    apply_menu_popup_visuals(ui, palette);
+                    if icon_menu_item(ui, icon_pack, UiIcon::OpenFolder, "Open Folder... (Ctrl+Shift+O)", palette.editor_fg, palette.text_muted, palette) {
                         action = Some(ExplorerAction::OpenFolderDialog);
                         ui.close_menu();
                     }
-                    if ui.button("Refresh Explorer").clicked() {
+                    if icon_menu_item(ui, icon_pack, UiIcon::Refresh, "Refresh Explorer", palette.editor_fg, palette.text_muted, palette) {
                         self.invalidate_cache();
                         self.last_status = Some("Refreshed.".to_string());
                         ui.close_menu();
                     }
                     if let Some(root) = self.root.clone() {
-                        if ui.button("Collapse All Folders").clicked() {
+                        if icon_menu_item(ui, icon_pack, UiIcon::CollapseAll, "Collapse All Folders", palette.editor_fg, palette.text_muted, palette) {
                             self.expanded_dirs.clear();
                             self.expanded_dirs.insert(root);
                             ui.close_menu();
@@ -209,7 +211,7 @@ impl ProjectExplorer {
         if let Some(msg) = self.last_status.clone() {
             ui.horizontal(|ui| {
                 ui.label(RichText::new(msg).small().color(palette.text_muted));
-                if ui.small_button("×").clicked() {
+                if icon_btn(ui, icon_pack, UiIcon::Close, "Dismiss", palette.text_muted, 10.5) {
                     self.last_status = None;
                 }
             });
@@ -219,7 +221,11 @@ impl ProjectExplorer {
             ui.add_space(16.0);
             ui.label(RichText::new("You have not yet opened a folder.").color(palette.text_muted));
             ui.add_space(8.0);
-            if ui.button(RichText::new("Open Folder").color(Color32::WHITE)).clicked() {
+            let open_btn = egui::Button::new(RichText::new("Open Folder").color(Color32::WHITE))
+                .fill(palette.accent)
+                .stroke(egui::Stroke::new(1.0, palette.accent_hover))
+                .corner_radius(egui::CornerRadius::same(4));
+            if ui.add(open_btn).clicked() {
                 action = Some(ExplorerAction::OpenFolderDialog);
             }
             return action;
@@ -524,51 +530,52 @@ impl ProjectExplorer {
 
             // Rich VS Code–style Right-Click Context Menu
             resp.context_menu(|ui| {
+                apply_menu_popup_visuals(ui, palette);
                 if is_dir {
-                    if ui.button("New File...").clicked() {
+                    if icon_menu_item(ui, icon_pack, UiIcon::NewFile, "New File...", palette.editor_fg, palette.text_muted, palette) {
                         self.new_item_parent = Some(path.clone());
                         self.new_item_is_dir = false;
                         self.new_item_name.clear();
                         ui.close_menu();
                     }
-                    if ui.button("New Folder...").clicked() {
+                    if icon_menu_item(ui, icon_pack, UiIcon::NewFolder, "New Folder...", palette.editor_fg, palette.text_muted, palette) {
                         self.new_item_parent = Some(path.clone());
                         self.new_item_is_dir = true;
                         self.new_item_name.clear();
                         ui.close_menu();
                     }
                     ui.separator();
-                    if ui.button("Open in Integrated Terminal").clicked() {
+                    if icon_menu_item(ui, icon_pack, UiIcon::Terminal, "Open in Integrated Terminal", palette.editor_fg, palette.text_muted, palette) {
                         *action = Some(ExplorerAction::OpenInTerminal(path.clone()));
                         ui.close_menu();
                     }
-                    if ui.button("Reveal in File Manager").clicked() {
+                    if icon_menu_item(ui, icon_pack, UiIcon::OpenFolder, "Reveal in File Manager", palette.editor_fg, palette.text_muted, palette) {
                         let _ = Command::new("xdg-open").arg(&path).spawn();
                         ui.close_menu();
                     }
                 } else {
-                    if ui.button("Open").clicked() {
+                    if icon_menu_item(ui, icon_pack, UiIcon::NewFile, "Open", palette.editor_fg, palette.text_muted, palette) {
                         *action = Some(ExplorerAction::OpenFile(path.clone()));
                         ui.close_menu();
                     }
-                    if can_run && ui.button("Run File (F5)").clicked() {
+                    if can_run && icon_menu_item(ui, icon_pack, UiIcon::Play, "Run File (F5)", palette.editor_fg, palette.success, palette) {
                         *action = Some(ExplorerAction::RunFile(path.clone()));
                         ui.close_menu();
                     }
-                    if ui.button("Open Containing Folder in Terminal").clicked() {
+                    if icon_menu_item(ui, icon_pack, UiIcon::Terminal, "Open Containing Folder in Terminal", palette.editor_fg, palette.text_muted, palette) {
                         if let Some(parent) = path.parent() {
                             *action = Some(ExplorerAction::OpenInTerminal(parent.to_path_buf()));
                         }
                         ui.close_menu();
                     }
-                    if ui.button("Reveal in File Manager").clicked() {
+                    if icon_menu_item(ui, icon_pack, UiIcon::OpenFolder, "Reveal in File Manager", palette.editor_fg, palette.text_muted, palette) {
                         if let Some(parent) = path.parent() {
                             let _ = Command::new("xdg-open").arg(parent).spawn();
                         }
                         ui.close_menu();
                     }
                     ui.separator();
-                    if ui.button("Duplicate File").clicked() {
+                    if icon_menu_item(ui, icon_pack, UiIcon::Copy, "Duplicate File", palette.editor_fg, palette.text_muted, palette) {
                         if let Some(parent) = path.parent() {
                             let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("copy");
                             let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
@@ -591,12 +598,12 @@ impl ProjectExplorer {
                 }
 
                 ui.separator();
-                if ui.button("Copy Path").clicked() {
+                if icon_menu_item(ui, icon_pack, UiIcon::Copy, "Copy Path", palette.editor_fg, palette.text_muted, palette) {
                     ui.ctx().copy_text(path.to_string_lossy().to_string());
                     self.last_status = Some("Copied full path.".to_string());
                     ui.close_menu();
                 }
-                if ui.button("Copy Relative Path").clicked() {
+                if icon_menu_item(ui, icon_pack, UiIcon::Copy, "Copy Relative Path", palette.editor_fg, palette.text_muted, palette) {
                     let rel = path
                         .strip_prefix(root)
                         .unwrap_or(&path)
@@ -607,12 +614,12 @@ impl ProjectExplorer {
                     ui.close_menu();
                 }
                 ui.separator();
-                if ui.button("Rename").clicked() {
+                if icon_menu_item(ui, icon_pack, UiIcon::Rename, "Rename", palette.editor_fg, palette.text_muted, palette) {
                     self.rename_target = Some(path.clone());
                     self.rename_name = name.clone();
                     ui.close_menu();
                 }
-                if ui.button(RichText::new("Delete").color(palette.error)).clicked() {
+                if icon_menu_item(ui, icon_pack, UiIcon::Trash, "Delete", palette.error, palette.error, palette) {
                     self.pending_delete = Some(path.clone());
                     ui.close_menu();
                 }

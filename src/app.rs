@@ -7,8 +7,9 @@ use crate::explorer::{ExplorerAction, ProjectExplorer};
 use crate::extensions::ExtensionRegistry;
 use crate::highlighter::SyntaxHighlighter;
 use crate::icons::{
-    activity_icon_button, code_runner_button, draw_tree_icon_with_pack, icon_btn,
-    load_embedded_logo_texture, paint_ui_icon, CustomIconPack, IconThemeKind, UiIcon,
+    activity_icon_button, apply_menu_popup_visuals, code_runner_button, draw_tree_icon_with_pack,
+    icon_btn, icon_menu_item, load_embedded_logo_texture, paint_ui_icon, CustomIconPack,
+    IconThemeKind, UiIcon,
 };
 use crate::llm::{LlmAction, LlmPanel};
 use crate::runner::CodeRunner;
@@ -692,46 +693,48 @@ fn main() {\n\
                     }
 
                     ui.menu_button("File", |ui| {
-                        if ui.button("New File (Ctrl+N)").clicked() {
+                        apply_menu_popup_visuals(ui, palette);
+                        if icon_menu_item(ui, &self.icon_pack, UiIcon::NewFile, "New File (Ctrl+N)", palette.editor_fg, palette.text_muted, palette) {
                             self.new_untitled_tab();
                             ui.close_menu();
                         }
-                        if ui.button("Open File... (Ctrl+O)").clicked() {
+                        if icon_menu_item(ui, &self.icon_pack, UiIcon::NewFile, "Open File... (Ctrl+O)", palette.editor_fg, palette.text_muted, palette) {
                             self.open_file_dialog();
                             ui.close_menu();
                         }
-                        if ui.button("Open Folder... (Ctrl+Shift+O)").clicked() {
+                        if icon_menu_item(ui, &self.icon_pack, UiIcon::OpenFolder, "Open Folder... (Ctrl+Shift+O)", palette.editor_fg, palette.text_muted, palette) {
                             self.open_folder_dialog();
                             ui.close_menu();
                         }
                         ui.separator();
-                        if ui.button("Save (Ctrl+S)").clicked() {
+                        if icon_menu_item(ui, &self.icon_pack, UiIcon::Save, "Save (Ctrl+S)", palette.editor_fg, palette.text_muted, palette) {
                             self.save_active_tab();
                             ui.close_menu();
                         }
-                        if ui.button("Save As... (Ctrl+Shift+S)").clicked() {
+                        if icon_menu_item(ui, &self.icon_pack, UiIcon::Save, "Save As... (Ctrl+Shift+S)", palette.editor_fg, palette.text_muted, palette) {
                             self.save_active_tab_as();
                             ui.close_menu();
                         }
                         ui.separator();
-                        if ui.button("Close Tab (Ctrl+W)").clicked() {
+                        if icon_menu_item(ui, &self.icon_pack, UiIcon::Close, "Close Tab (Ctrl+W)", palette.editor_fg, palette.text_muted, palette) {
                             if !self.tabs.is_empty() {
                                 self.close_tab(self.active_tab);
                             }
                             ui.close_menu();
                         }
-                        if ui.button("Reopen Closed Tab (Ctrl+Shift+T)").clicked() {
+                        if icon_menu_item(ui, &self.icon_pack, UiIcon::Refresh, "Reopen Closed Tab (Ctrl+Shift+T)", palette.editor_fg, palette.text_muted, palette) {
                             self.reopen_closed_tab();
                             ui.close_menu();
                         }
                     });
 
                     ui.menu_button("Edit", |ui| {
-                        if ui.button("Find / Replace (Ctrl+F)").clicked() {
+                        apply_menu_popup_visuals(ui, palette);
+                        if icon_menu_item(ui, &self.icon_pack, UiIcon::Search, "Find / Replace (Ctrl+F)", palette.editor_fg, palette.text_muted, palette) {
                             self.show_find = true;
                             ui.close_menu();
                         }
-                        if ui.button("Toggle Line Comment (Ctrl+/)").clicked() {
+                        if icon_menu_item(ui, &self.icon_pack, UiIcon::Sliders, "Toggle Line Comment (Ctrl+/)", palette.editor_fg, palette.text_muted, palette) {
                             if let Some(tab) = self.tabs.get_mut(self.active_tab) {
                                 let p = self
                                     .extensions
@@ -744,7 +747,8 @@ fn main() {\n\
                     });
 
                     ui.menu_button("Selection", |ui| {
-                        if ui.button("Toggle Line Comment (Ctrl+/)").clicked() {
+                        apply_menu_popup_visuals(ui, palette);
+                        if icon_menu_item(ui, &self.icon_pack, UiIcon::Sliders, "Toggle Line Comment (Ctrl+/)", palette.editor_fg, palette.text_muted, palette) {
                             if let Some(tab) = self.tabs.get_mut(self.active_tab) {
                                 let p = self
                                     .extensions
@@ -757,53 +761,56 @@ fn main() {\n\
                     });
 
                     ui.menu_button("View", |ui| {
-                        if ui.button("Command Palette (Ctrl+Shift+P)").clicked() {
+                        apply_menu_popup_visuals(ui, palette);
+                        if icon_menu_item(ui, &self.icon_pack, UiIcon::Search, "Command Palette (Ctrl+Shift+P)", palette.editor_fg, palette.text_muted, palette) {
                             self.show_command_palette = true;
                             self.command_query.clear();
                             ui.close_menu();
                         }
-                        if ui.button("Quick Open (Ctrl+P)").clicked() {
+                        if icon_menu_item(ui, &self.icon_pack, UiIcon::Search, "Quick Open (Ctrl+P)", palette.editor_fg, palette.text_muted, palette) {
                             self.show_quick_open = true;
                             self.quick_open_query.clear();
                             ui.close_menu();
                         }
                         ui.separator();
-                        if ui.button("Toggle Project Panel (Ctrl+B)").clicked() {
+                        if icon_menu_item(ui, &self.icon_pack, UiIcon::SidebarLeft, "Toggle Project Panel (Ctrl+B)", palette.editor_fg, palette.text_muted, palette) {
                             self.show_sidebar = !self.show_sidebar;
                             ui.close_menu();
                         }
-                        if ui.button("Toggle Terminal (Ctrl+`)").clicked() {
+                        if icon_menu_item(ui, &self.icon_pack, UiIcon::PanelBottom, "Toggle Terminal (Ctrl+`)", palette.editor_fg, palette.text_muted, palette) {
                             self.show_bottom_panel = !self.show_bottom_panel;
                             self.bottom_tab = BottomTab::Terminal;
                             ui.close_menu();
                         }
-                        if ui.button("Toggle LLM Side Panel (Ctrl+Shift+L)").clicked() {
+                        if icon_menu_item(ui, &self.icon_pack, UiIcon::SidebarRight, "Toggle LLM Side Panel (Ctrl+Shift+L)", palette.editor_fg, palette.text_muted, palette) {
                             self.show_llm_panel = !self.show_llm_panel;
                             ui.close_menu();
                         }
                         ui.separator();
-                        if ui.button("Switch Dark / Light Theme").clicked() {
+                        let theme_ic = if palette.is_dark { UiIcon::Sun } else { UiIcon::Moon };
+                        if icon_menu_item(ui, &self.icon_pack, theme_ic, "Switch Dark / Light Theme", palette.editor_fg, palette.text_muted, palette) {
                             self.toggle_theme();
                             ui.close_menu();
                         }
-                        if ui.button("Settings (Ctrl+,)").clicked() {
+                        if icon_menu_item(ui, &self.icon_pack, UiIcon::Settings, "Settings (Ctrl+,)", palette.editor_fg, palette.text_muted, palette) {
                             self.show_settings_view = true;
                             ui.close_menu();
                         }
                     });
 
                     ui.menu_button("Go", |ui| {
-                        if ui.button("Quick Open File... (Ctrl+P)").clicked() {
+                        apply_menu_popup_visuals(ui, palette);
+                        if icon_menu_item(ui, &self.icon_pack, UiIcon::Search, "Quick Open File... (Ctrl+P)", palette.editor_fg, palette.text_muted, palette) {
                             self.show_quick_open = true;
                             self.quick_open_query.clear();
                             ui.close_menu();
                         }
-                        if ui.button("Go to Line... (Ctrl+G)").clicked() {
+                        if icon_menu_item(ui, &self.icon_pack, UiIcon::ChevronRight, "Go to Line... (Ctrl+G)", palette.editor_fg, palette.text_muted, palette) {
                             self.show_goto_line = true;
                             self.goto_line_query.clear();
                             ui.close_menu();
                         }
-                        if ui.button("Command Palette... (Ctrl+Shift+P)").clicked() {
+                        if icon_menu_item(ui, &self.icon_pack, UiIcon::Sliders, "Command Palette... (Ctrl+Shift+P)", palette.editor_fg, palette.text_muted, palette) {
                             self.show_command_palette = true;
                             self.command_query.clear();
                             ui.close_menu();
@@ -811,23 +818,25 @@ fn main() {\n\
                     });
 
                     ui.menu_button("Run", |ui| {
-                        if ui.button("Run Active File (F5)").clicked() {
+                        apply_menu_popup_visuals(ui, palette);
+                        if icon_menu_item(ui, &self.icon_pack, UiIcon::Play, "Run Active File (F5)", palette.editor_fg, palette.success, palette) {
                             self.run_active_file(ctx);
                             ui.close_menu();
                         }
-                        if ui.button("Stop Running Process").clicked() {
+                        if icon_menu_item(ui, &self.icon_pack, UiIcon::Stop, "Stop Running Process", palette.editor_fg, palette.error, palette) {
                             self.runner.stop();
                             ui.close_menu();
                         }
                     });
 
                     ui.menu_button("Terminal", |ui| {
-                        if ui.button("Toggle Terminal (Ctrl+`)").clicked() {
+                        apply_menu_popup_visuals(ui, palette);
+                        if icon_menu_item(ui, &self.icon_pack, UiIcon::Terminal, "Toggle Terminal (Ctrl+`)", palette.editor_fg, palette.text_muted, palette) {
                             self.show_bottom_panel = !self.show_bottom_panel;
                             self.bottom_tab = BottomTab::Terminal;
                             ui.close_menu();
                         }
-                        if ui.button("Restart Shell").clicked() {
+                        if icon_menu_item(ui, &self.icon_pack, UiIcon::Refresh, "Restart Shell", palette.editor_fg, palette.text_muted, palette) {
                             self.show_bottom_panel = true;
                             self.bottom_tab = BottomTab::Terminal;
                             self.terminal.start(
@@ -840,23 +849,25 @@ fn main() {\n\
                     });
 
                     ui.menu_button("Extensions", |ui| {
-                        if ui.button("Manage Language Extensions (Ctrl+Shift+X)").clicked() {
+                        apply_menu_popup_visuals(ui, palette);
+                        if icon_menu_item(ui, &self.icon_pack, UiIcon::Extensions, "Manage Language Extensions (Ctrl+Shift+X)", palette.editor_fg, palette.text_muted, palette) {
                             self.show_sidebar = true;
                             self.side_view = SideView::Extensions;
                             ui.close_menu();
                         }
-                        if ui.button("Import VS Code .vsix...").clicked() {
+                        if icon_menu_item(ui, &self.icon_pack, UiIcon::Plus, "Import VS Code .vsix...", palette.editor_fg, palette.text_muted, palette) {
                             self.import_vsix_dialog();
                             ui.close_menu();
                         }
-                        if ui.button("Import Unpacked VS Code Extension Folder...").clicked() {
+                        if icon_menu_item(ui, &self.icon_pack, UiIcon::OpenFolder, "Import Unpacked VS Code Extension Folder...", palette.editor_fg, palette.text_muted, palette) {
                             self.import_ext_folder_dialog();
                             ui.close_menu();
                         }
                     });
 
                     ui.menu_button("Help", |ui| {
-                        if ui.button("Keyboard Shortcuts").clicked() {
+                        apply_menu_popup_visuals(ui, palette);
+                        if icon_menu_item(ui, &self.icon_pack, UiIcon::Sliders, "Keyboard Shortcuts", palette.editor_fg, palette.text_muted, palette) {
                             self.show_shortcuts_modal = true;
                             ui.close_menu();
                         }
@@ -1196,11 +1207,12 @@ fn main() {\n\
                 }
                 paint_ui_icon(ui.painter(), mr.center(), UiIcon::MoreDots, 7.0, palette.text_muted);
                 mresp.on_hover_text("Debug Actions").context_menu(|ui| {
-                    if ui.button("Run Active File (F5)").clicked() {
+                    apply_menu_popup_visuals(ui, palette);
+                    if icon_menu_item(ui, &self.icon_pack, UiIcon::Play, "Run Active File (F5)", palette.editor_fg, palette.success, palette) {
                         self.run_active_file(ctx);
                         ui.close_menu();
                     }
-                    if ui.button("Run in Integrated Terminal").clicked() {
+                    if icon_menu_item(ui, &self.icon_pack, UiIcon::Terminal, "Run in Integrated Terminal", palette.editor_fg, palette.text_muted, palette) {
                         self.run_active_file_in_terminal(ctx);
                         ui.close_menu();
                     }
@@ -1212,13 +1224,13 @@ fn main() {\n\
         let debug_ready = self.debug_command_for_active_tab().is_some();
 
         // Compact short Start Debugging button (no Target/Engine lines!)
-        let btn_fill = if debug_ready { palette.accent } else { palette.hover_bg };
+        let btn_fill = if debug_ready { palette.accent } else { palette.card_bg };
         let btn_text = if debug_ready { egui::Color32::WHITE } else { palette.text_muted };
         let debug_btn = egui::Button::new(RichText::new("Start Debugging").strong().color(btn_text))
             .fill(btn_fill)
             .stroke(Stroke::new(1.0, if debug_ready { palette.accent_hover } else { palette.border }))
-            .corner_radius(CornerRadius::same(6))
-            .min_size(egui::vec2(148.0, 30.0));
+            .corner_radius(CornerRadius::same(4))
+            .min_size(egui::vec2(148.0, 28.0));
         if ui.add_enabled(debug_ready, debug_btn).clicked() {
             self.start_debugging_active_file(ctx);
         }
@@ -1370,16 +1382,17 @@ fn main() {\n\
                 }
                 paint_ui_icon(ui.painter(), mr.center(), UiIcon::MoreDots, 7.0, palette.text_muted);
                 mresp.on_hover_text("More Actions").context_menu(|ui| {
-                    if ui.button("Import VS Code .vsix...").clicked() {
+                    apply_menu_popup_visuals(ui, palette);
+                    if icon_menu_item(ui, &self.icon_pack, UiIcon::Plus, "Import VS Code .vsix...", palette.editor_fg, palette.text_muted, palette) {
                         self.import_vsix_dialog();
                         ui.close_menu();
                     }
-                    if ui.button("Import Extension Folder...").clicked() {
+                    if icon_menu_item(ui, &self.icon_pack, UiIcon::OpenFolder, "Import Extension Folder...", palette.editor_fg, palette.text_muted, palette) {
                         self.import_ext_folder_dialog();
                         ui.close_menu();
                     }
                     ui.separator();
-                    if ui.button("Add Custom Language Extension...").clicked() {
+                    if icon_menu_item(ui, &self.icon_pack, UiIcon::Sliders, "Add Custom Language Extension...", palette.editor_fg, palette.text_muted, palette) {
                         self.show_add_ext_form = !self.show_add_ext_form;
                         ui.close_menu();
                     }
@@ -1518,6 +1531,7 @@ fn main() {\n\
                         "SQL" => Some("file_type_sql.svg"),
                         _ => None,
                     };
+                    let mut gear_clicked = false;
                     let row = ui.horizontal(|ui| {
                         let svg_tex = svg_name.and_then(|n| self.icon_pack.get_svg(ui.ctx(), n));
                         if let Some(tex) = svg_tex {
@@ -1553,16 +1567,13 @@ fn main() {\n\
                         });
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             if icon_btn(ui, &self.icon_pack, UiIcon::Settings, "Configure run command / enable", palette.text_muted, 13.0) {
-                                if is_expanded {
-                                    self.expanded_ext_id = None;
-                                } else {
-                                    self.expanded_ext_id = Some(ext.id.clone());
-                                }
+                                gear_clicked = true;
+                                self.expanded_ext_id = if is_expanded { None } else { Some(ext.id.clone()) };
                             }
                         });
                     });
 
-                    if row.response.interact(egui::Sense::click()).clicked() {
+                    if !gear_clicked && row.response.interact(egui::Sense::click()).clicked() {
                         self.expanded_ext_id = if is_expanded { None } else { Some(ext.id.clone()) };
                     }
 
@@ -1654,7 +1665,7 @@ fn main() {\n\
             return;
         }
         let cwd = self.explorer.root.clone();
-        let maximized = self.terminal.maximized && self.bottom_tab == BottomTab::Terminal;
+        let maximized = self.terminal.maximized;
         // A separate id keeps the normal height for when the panel is restored
         let panel = if maximized {
             egui::TopBottomPanel::bottom("bottom_panel_max").exact_height(ctx.available_rect().height())
@@ -1715,8 +1726,23 @@ fn main() {\n\
                                 }
                             }
                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                ui.spacing_mut().item_spacing.x = 4.0;
                                 if icon_btn(ui, &self.icon_pack, UiIcon::Close, "Close Panel (Ctrl+J)", palette.text_muted, 13.0) {
                                     self.show_bottom_panel = false;
+                                }
+                                let max_icon = if self.terminal.maximized {
+                                    UiIcon::ChevronDown
+                                } else {
+                                    UiIcon::ChevronUp
+                                };
+                                if icon_btn(ui, &self.icon_pack, max_icon, "Maximize / Restore Panel", palette.text_muted, 13.0) {
+                                    self.terminal.maximized = !self.terminal.maximized;
+                                }
+                                if icon_btn(ui, &self.icon_pack, UiIcon::Trash, "Clear Output", palette.text_muted, 13.0) {
+                                    self.runner.clear();
+                                }
+                                if icon_btn(ui, &self.icon_pack, UiIcon::Copy, "Copy Output", palette.text_muted, 13.0) {
+                                    ui.ctx().copy_text(self.runner.output_log.clone());
                                 }
                             });
                         });
@@ -1766,10 +1792,10 @@ fn main() {\n\
                                 }
                             }
                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                if ui.small_button("Clear").clicked() {
+                                if icon_btn(ui, &self.icon_pack, UiIcon::Trash, "Clear Output", palette.text_muted, 13.0) {
                                     self.runner.clear();
                                 }
-                                if ui.small_button("Copy").clicked() {
+                                if icon_btn(ui, &self.icon_pack, UiIcon::Copy, "Copy Output", palette.text_muted, 13.0) {
                                     ui.ctx().copy_text(self.runner.output_log.clone());
                                 }
                             });
@@ -1837,7 +1863,7 @@ fn main() {\n\
                     }
 
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let theme_label = if palette.is_dark { "Dark+" } else { "Light+" };
+                        let theme_label = self.settings.theme.short_name();
                         if ui
                             .add(
                                 egui::Button::new(
@@ -1847,7 +1873,7 @@ fn main() {\n\
                                 )
                                 .frame(false),
                             )
-                            .on_hover_text("Click to toggle Dark+ / Light+")
+                            .on_hover_text("Click to toggle Dark+ / Light+ (more themes in Settings)")
                             .clicked()
                         {
                             self.toggle_theme();
@@ -2079,7 +2105,10 @@ fn main() {\n\
                                             });
                                             ui.label(RichText::new(desc).color(palette.text_muted));
                                             ui.add_space(6.0);
-                                            control(ui);
+                                            ui.scope(|ui| {
+                                                ui.spacing_mut().interact_size.y = 26.0;
+                                                control(ui);
+                                            });
                                         });
                                     });
                                 });
@@ -2097,26 +2126,58 @@ fn main() {\n\
 
                     if show_cat(SettingsCategory::Appearance, self.settings_category) {
                         section_hdr(ui, "Commonly Used");
-                        if row_matches("Color Theme", "Switch between VS Code Dark+ and Light+") {
+                        if row_matches("Color Theme", "Switch Dark+ Light+ Monokai Dracula One Dark Nord Solarized") {
                             setting_row(
                                 ui,
                                 "Workbench",
                                 "Color Theme",
-                                "Specifies the color theme used across the editor.",
+                                "Select a color theme used across the editor (all buttons share a regular uniform width).",
                                 &mut |ui| {
-                                    egui::ComboBox::from_id_salt("settings_theme_combo")
-                                        .width(240.0)
-                                        .selected_text(self.settings.theme.label())
-                                        .show_ui(ui, |ui| {
-                                            for k in [ThemeKind::DarkPlus, ThemeKind::LightPlus] {
-                                                if ui
-                                                    .selectable_value(&mut self.settings.theme, k, k.label())
-                                                    .changed()
-                                                {
-                                                    changed = true;
-                                                }
+                                    const THEME_BTN_SIZE: egui::Vec2 = egui::vec2(168.0, 26.0);
+                                    ui.horizontal_wrapped(|ui| {
+                                        ui.spacing_mut().item_spacing = egui::vec2(8.0, 8.0);
+                                        for &k in ThemeKind::all() {
+                                            let tp = ThemePalette::for_kind(k);
+                                            let selected = self.settings.theme == k;
+                                            let fill = if selected {
+                                                palette.accent.linear_multiply(0.22)
+                                            } else {
+                                                palette.card_bg
+                                            };
+                                            let stroke = if selected {
+                                                Stroke::new(1.5, palette.accent)
+                                            } else {
+                                                Stroke::new(1.0, palette.border)
+                                            };
+                                            let (rect, resp) = ui.allocate_exact_size(THEME_BTN_SIZE, egui::Sense::click());
+                                            let bg = if resp.hovered() && !selected {
+                                                palette.hover_bg
+                                            } else {
+                                                fill
+                                            };
+                                            ui.painter().rect_filled(rect, CornerRadius::same(4), bg);
+                                            ui.painter().rect_stroke(rect, CornerRadius::same(4), stroke, egui::StrokeKind::Inside);
+
+                                            // Color swatch on left + regular label
+                                            let sw = egui::Rect::from_center_size(
+                                                egui::Pos2::new(rect.left() + 14.0, rect.center().y),
+                                                egui::vec2(12.0, 12.0),
+                                            );
+                                            ui.painter().rect_filled(sw, CornerRadius::same(2), tp.editor_bg);
+                                            ui.painter().rect_stroke(sw, CornerRadius::same(2), Stroke::new(1.2, tp.accent), egui::StrokeKind::Inside);
+                                            ui.painter().text(
+                                                egui::Pos2::new(rect.left() + 26.0, rect.center().y),
+                                                egui::Align2::LEFT_CENTER,
+                                                k.short_name(),
+                                                FontId::proportional(13.0),
+                                                if selected { palette.text_bright } else { palette.editor_fg },
+                                            );
+                                            if resp.clicked() {
+                                                self.settings.theme = k;
+                                                changed = true;
                                             }
-                                        });
+                                        }
+                                    });
                                 },
                             );
                         }
@@ -2128,7 +2189,7 @@ fn main() {\n\
                                 "Choose the file & folder icon pack shown in the Explorer and tabs.",
                                 &mut |ui| {
                                     egui::ComboBox::from_id_salt("settings_icon_theme_combo")
-                                        .width(240.0)
+                                        .width(260.0)
                                         .selected_text(self.settings.icon_theme.label())
                                         .show_ui(ui, |ui| {
                                             for it in IconThemeKind::all() {
@@ -2150,7 +2211,7 @@ fn main() {\n\
                                 "UI Zoom Scale",
                                 "Scale the entire UI (also adjustable via Ctrl + Mouse Scroll Up/Down).",
                                 &mut |ui| {
-                                    ui.horizontal(|ui| {
+                                    ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                                         changed |= ui
                                             .add(
                                                 egui::Slider::new(&mut self.settings.ui_zoom, 0.75..=2.0)
@@ -2159,7 +2220,7 @@ fn main() {\n\
                                             )
                                             .changed();
                                         if ui
-                                            .add_sized([64.0, 28.0], egui::Button::new("Reset"))
+                                            .add_sized([72.0, 26.0], egui::Button::new("Reset"))
                                             .clicked()
                                         {
                                             self.settings.ui_zoom = 1.0;
@@ -2363,18 +2424,19 @@ fn main() {\n\
                                 "API Key",
                                 "Stored locally in settings.json. Leave blank for local Ollama.",
                                 &mut |ui| {
-                                    ui.horizontal(|ui| {
+                                    ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                                         changed |= ui
                                             .add(
                                                 egui::TextEdit::singleline(&mut self.settings.llm_api_key)
                                                     .password(!self.settings_show_api_key)
                                                     .desired_width(320.0)
+                                                    .min_size(egui::vec2(320.0, 26.0))
                                                     .hint_text("sk-... / AIza..."),
                                             )
                                             .changed();
                                         if ui
                                             .add_sized(
-                                                [68.0, 28.0],
+                                                [72.0, 26.0],
                                                 egui::Button::new(if self.settings_show_api_key {
                                                     "Hide"
                                                 } else {
@@ -2481,6 +2543,7 @@ fn main() {\n\
                                                 palette.tab_inactive_bg
                                             };
 
+                                            let mut tab_close_clicked = false;
                                             let inner = egui::Frame::new()
                                                 .fill(tab_bg)
                                                 .inner_margin(egui::Margin::symmetric(10, 7))
@@ -2501,7 +2564,7 @@ fn main() {\n\
                                                             let (dr, _) = ui.allocate_exact_size(egui::vec2(8.0, 12.0), egui::Sense::hover());
                                                             ui.painter().circle_filled(dr.center(), 3.2, palette.accent);
                                                         }
-                                                        let lbl_resp = ui.add(
+                                                        ui.add(
                                                             egui::Label::new(
                                                                 RichText::new(&tab.title)
                                                                     .color(if is_active {
@@ -2510,12 +2573,8 @@ fn main() {\n\
                                                                         palette.text_muted
                                                                     }),
                                                             )
-                                                            .sense(egui::Sense::click()),
+                                                            .selectable(false),
                                                         );
-                                                        if lbl_resp.clicked() {
-                                                            self.active_tab = idx;
-                                                            self.show_settings_view = false;
-                                                        }
                                                         if icon_btn(
                                                             ui,
                                                             &self.icon_pack,
@@ -2529,13 +2588,18 @@ fn main() {\n\
                                                             10.5,
                                                         ) {
                                                             close_idx = Some(idx);
+                                                            tab_close_clicked = true;
                                                         }
-                                                        lbl_resp
-                                                    })
-                                                    .inner
+                                                    });
                                                 });
 
-                                            let rect = inner.response.rect;
+                                            let tab_resp = inner.response.interact(egui::Sense::click());
+                                            if !tab_close_clicked && tab_resp.clicked() {
+                                                self.active_tab = idx;
+                                                self.show_settings_view = false;
+                                            }
+
+                                            let rect = tab_resp.rect;
                                             // Hairline right divider between tabs
                                             ui.painter().line_segment(
                                                 [
@@ -2555,37 +2619,38 @@ fn main() {\n\
                                             }
 
                                             let tab_path = tab.path.clone();
-                                            inner.inner.context_menu(|ui| {
-                                                if ui.button("Close Tab (Ctrl+W)").clicked() {
+                                            tab_resp.context_menu(|ui| {
+                                                apply_menu_popup_visuals(ui, palette);
+                                                if icon_menu_item(ui, &self.icon_pack, UiIcon::Close, "Close Tab (Ctrl+W)", palette.editor_fg, palette.text_muted, palette) {
                                                     close_idx = Some(idx);
                                                     ui.close_menu();
                                                 }
-                                                if ui.button("Close Others").clicked() {
+                                                if icon_menu_item(ui, &self.icon_pack, UiIcon::Close, "Close Others", palette.editor_fg, palette.text_muted, palette) {
                                                     close_others_idx = Some(idx);
                                                     ui.close_menu();
                                                 }
-                                                if ui.button("Close All").clicked() {
+                                                if icon_menu_item(ui, &self.icon_pack, UiIcon::Trash, "Close All", palette.editor_fg, palette.text_muted, palette) {
                                                     close_all = true;
                                                     ui.close_menu();
                                                 }
                                                 ui.separator();
-                                                if ui.button("Run File (F5)").clicked() {
+                                                if icon_menu_item(ui, &self.icon_pack, UiIcon::Play, "Run File (F5)", palette.editor_fg, palette.success, palette) {
                                                     self.active_tab = idx;
                                                     run_after = true;
                                                     ui.close_menu();
                                                 }
                                                 if let Some(p) = &tab_path {
-                                                    if ui.button("Copy Path").clicked() {
+                                                    if icon_menu_item(ui, &self.icon_pack, UiIcon::Copy, "Copy Path", palette.editor_fg, palette.text_muted, palette) {
                                                         ui.ctx().copy_text(p.to_string_lossy().to_string());
                                                         ui.close_menu();
                                                     }
-                                                    if ui.button("Open Folder in Terminal").clicked() {
+                                                    if icon_menu_item(ui, &self.icon_pack, UiIcon::Terminal, "Open Folder in Terminal", palette.editor_fg, palette.text_muted, palette) {
                                                         if let Some(parent) = p.parent() {
                                                             open_dir_term = Some(parent.to_path_buf());
                                                         }
                                                         ui.close_menu();
                                                     }
-                                                    if ui.button("Reveal in File Manager").clicked() {
+                                                    if icon_menu_item(ui, &self.icon_pack, UiIcon::OpenFolder, "Reveal in File Manager", palette.editor_fg, palette.text_muted, palette) {
                                                         if let Some(parent) = p.parent() {
                                                             let _ = Command::new("xdg-open").arg(parent).spawn();
                                                         }
@@ -2659,7 +2724,7 @@ fn main() {\n\
 
                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                                 ui.add_space(8.0);
-                                // Dropdown chevron beside Code Runner opens on left-click (and right-click) for Run/Debug options
+                                // Dropdown chevron beside Code Runner styled identically to File/Edit menus
                                 let popup_id = ui.make_persistent_id("code_runner_more_popup");
                                 let (chev_r, chev_resp) = ui.allocate_exact_size(egui::vec2(18.0, 28.0), egui::Sense::click());
                                 if chev_resp.hovered() {
@@ -2676,21 +2741,22 @@ fn main() {\n\
                                     &chev_resp,
                                     egui::PopupCloseBehavior::CloseOnClick,
                                     |ui| {
-                                        ui.set_min_width(195.0);
-                                        if ui.button("Run Code in Output (F5)").clicked() {
+                                        apply_menu_popup_visuals(ui, palette);
+                                        ui.set_min_width(215.0);
+                                        if icon_menu_item(ui, &self.icon_pack, UiIcon::Play, "Run Code in Output (F5)", palette.editor_fg, palette.success, palette) {
                                             self.run_active_file(ctx);
                                             ui.memory_mut(|m| m.close_popup());
                                         }
-                                        if ui.button("Run in Integrated Terminal").clicked() {
+                                        if icon_menu_item(ui, &self.icon_pack, UiIcon::Terminal, "Run in Integrated Terminal", palette.editor_fg, palette.text_muted, palette) {
                                             self.run_active_file_in_terminal(ctx);
                                             ui.memory_mut(|m| m.close_popup());
                                         }
                                         ui.separator();
-                                        if ui.button("Start Debugging").clicked() {
+                                        if icon_menu_item(ui, &self.icon_pack, UiIcon::Debug, "Start Debugging", palette.editor_fg, palette.accent, palette) {
                                             self.start_debugging_active_file(ctx);
                                             ui.memory_mut(|m| m.close_popup());
                                         }
-                                        if ui.button("Configure Runner Command...").clicked() {
+                                        if icon_menu_item(ui, &self.icon_pack, UiIcon::Settings, "Configure Runner Command...", palette.editor_fg, palette.text_muted, palette) {
                                             self.show_sidebar = true;
                                             self.side_view = SideView::Extensions;
                                             ui.memory_mut(|m| m.close_popup());
@@ -2703,7 +2769,7 @@ fn main() {\n\
                                     self.tabs
                                         .get(self.active_tab)
                                         .and_then(|t| self.extensions.detect_for_path(t.path.as_deref()))
-                                        .map(|e| format!("Run with {} (F5) • Right-click chevrons for Terminal/Debug", e.name))
+                                        .map(|e| format!("Run with {} (F5)", e.name))
                                         .unwrap_or_else(|| "Run Code (F5)".to_string())
                                 };
                                 if code_runner_button(ui, self.runner.is_running, &run_tip, palette) {
@@ -2804,7 +2870,7 @@ fn main() {\n\
                                         self.set_toast(format!("Replaced {} occurrence(s)", count));
                                     }
                                 }
-                                if ui.small_button("×").clicked() {
+                                if icon_btn(ui, &self.icon_pack, UiIcon::Close, "Close Find (Esc)", palette.text_muted, 11.5) {
                                     self.show_find = false;
                                 }
                             });
@@ -3291,12 +3357,13 @@ fn main() {\n\
                                 let tab_content_str = tab.content.clone();
 
                                 output.response.context_menu(|ui| {
-                                    if ui.button("Run Active File (F5)").clicked() {
+                                    apply_menu_popup_visuals(ui, palette);
+                                    if icon_menu_item(ui, &self.icon_pack, UiIcon::Play, "Run Active File (F5)", palette.editor_fg, palette.success, palette) {
                                         ctx_run = true;
                                         ui.close_menu();
                                     }
                                     ui.separator();
-                                    if ui.button("Ask LLM: Explain Code").clicked() {
+                                    if icon_menu_item(ui, &self.icon_pack, UiIcon::Llm, "Ask LLM: Explain Code", palette.editor_fg, palette.accent, palette) {
                                         ctx_llm_prompt = Some((
                                             "Explain this code clearly and concisely.",
                                             tab_title_str.clone(),
@@ -3304,7 +3371,7 @@ fn main() {\n\
                                         ));
                                         ui.close_menu();
                                     }
-                                    if ui.button("Ask LLM: Find Bugs").clicked() {
+                                    if icon_menu_item(ui, &self.icon_pack, UiIcon::Debug, "Ask LLM: Find Bugs", palette.editor_fg, palette.warning, palette) {
                                         ctx_llm_prompt = Some((
                                             "Review this code for bugs, edge cases, and potential panics.",
                                             tab_title_str.clone(),
@@ -3312,7 +3379,7 @@ fn main() {\n\
                                         ));
                                         ui.close_menu();
                                     }
-                                    if ui.button("Ask LLM: Refactor").clicked() {
+                                    if icon_menu_item(ui, &self.icon_pack, UiIcon::Sliders, "Ask LLM: Refactor", palette.editor_fg, palette.info, palette) {
                                         ctx_llm_prompt = Some((
                                             "Suggest a cleaner, more idiomatic refactor for this code.",
                                             tab_title_str.clone(),
@@ -3321,24 +3388,24 @@ fn main() {\n\
                                         ui.close_menu();
                                     }
                                     ui.separator();
-                                    if ui.button("Toggle Line Comment (Ctrl+/)").clicked() {
+                                    if icon_menu_item(ui, &self.icon_pack, UiIcon::Sliders, "Toggle Line Comment (Ctrl+/)", palette.editor_fg, palette.text_muted, palette) {
                                         ctx_comment = true;
                                         ui.close_menu();
                                     }
-                                    if ui.button("Find / Replace (Ctrl+F)").clicked() {
+                                    if icon_menu_item(ui, &self.icon_pack, UiIcon::Search, "Find / Replace (Ctrl+F)", palette.editor_fg, palette.text_muted, palette) {
                                         ctx_find = true;
                                         ui.close_menu();
                                     }
-                                    if ui.button("Copy All Text").clicked() {
+                                    if icon_menu_item(ui, &self.icon_pack, UiIcon::Copy, "Copy All Text", palette.editor_fg, palette.text_muted, palette) {
                                         ui.ctx().copy_text(tab_content_str.clone());
                                         ui.close_menu();
                                     }
                                     if let Some(p) = &tab_path_opt {
-                                        if ui.button("Copy File Path").clicked() {
+                                        if icon_menu_item(ui, &self.icon_pack, UiIcon::Copy, "Copy File Path", palette.editor_fg, palette.text_muted, palette) {
                                             ui.ctx().copy_text(p.to_string_lossy().to_string());
                                             ui.close_menu();
                                         }
-                                        if ui.button("Open Containing Folder").clicked() {
+                                        if icon_menu_item(ui, &self.icon_pack, UiIcon::OpenFolder, "Open Containing Folder", palette.editor_fg, palette.text_muted, palette) {
                                             if let Some(parent) = p.parent() {
                                                 let _ = Command::new("xdg-open").arg(parent).spawn();
                                             }
@@ -3346,11 +3413,11 @@ fn main() {\n\
                                         }
                                     }
                                     ui.separator();
-                                    if ui.button("Save (Ctrl+S)").clicked() {
+                                    if icon_menu_item(ui, &self.icon_pack, UiIcon::Save, "Save (Ctrl+S)", palette.editor_fg, palette.text_muted, palette) {
                                         ctx_save = true;
                                         ui.close_menu();
                                     }
-                                    if ui.button("Close Tab (Ctrl+W)").clicked() {
+                                    if icon_menu_item(ui, &self.icon_pack, UiIcon::Close, "Close Tab (Ctrl+W)", palette.editor_fg, palette.text_muted, palette) {
                                         ctx_close = true;
                                         ui.close_menu();
                                     }

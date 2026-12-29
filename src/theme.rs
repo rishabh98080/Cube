@@ -7,20 +7,54 @@ use std::sync::Arc;
 pub enum ThemeKind {
     DarkPlus,
     LightPlus,
+    Monokai,
+    Dracula,
+    OneDarkPro,
+    Nord,
+    SolarizedDark,
 }
 
 impl ThemeKind {
+    pub fn all() -> &'static [ThemeKind] {
+        &[
+            ThemeKind::DarkPlus,
+            ThemeKind::LightPlus,
+            ThemeKind::Monokai,
+            ThemeKind::Dracula,
+            ThemeKind::OneDarkPro,
+            ThemeKind::Nord,
+            ThemeKind::SolarizedDark,
+        ]
+    }
+
     pub fn label(&self) -> &'static str {
         match self {
             ThemeKind::DarkPlus => "Dark+ (Default Dark)",
             ThemeKind::LightPlus => "Light+ (Default Light)",
+            ThemeKind::Monokai => "Monokai",
+            ThemeKind::Dracula => "Dracula",
+            ThemeKind::OneDarkPro => "One Dark Pro",
+            ThemeKind::Nord => "Nord",
+            ThemeKind::SolarizedDark => "Solarized Dark",
+        }
+    }
+
+    pub fn short_name(&self) -> &'static str {
+        match self {
+            ThemeKind::DarkPlus => "Dark+",
+            ThemeKind::LightPlus => "Light+",
+            ThemeKind::Monokai => "Monokai",
+            ThemeKind::Dracula => "Dracula",
+            ThemeKind::OneDarkPro => "One Dark Pro",
+            ThemeKind::Nord => "Nord",
+            ThemeKind::SolarizedDark => "Solarized Dark",
         }
     }
 
     pub fn toggle(&self) -> Self {
         match self {
-            ThemeKind::DarkPlus => ThemeKind::LightPlus,
             ThemeKind::LightPlus => ThemeKind::DarkPlus,
+            _ => ThemeKind::LightPlus,
         }
     }
 }
@@ -107,6 +141,176 @@ impl ThemePalette {
         match kind {
             ThemeKind::DarkPlus => Self::dark_plus(),
             ThemeKind::LightPlus => Self::light_plus(),
+            ThemeKind::Monokai => Self::monokai(),
+            ThemeKind::Dracula => Self::dracula(),
+            ThemeKind::OneDarkPro => Self::one_dark_pro(),
+            ThemeKind::Nord => Self::nord(),
+            ThemeKind::SolarizedDark => Self::solarized_dark(),
+        }
+    }
+
+    pub fn monokai() -> Self {
+        Self {
+            is_dark: true,
+            editor_bg: Color32::from_rgb(39, 40, 34),
+            editor_fg: Color32::from_rgb(248, 248, 242),
+            line_number: Color32::from_rgb(144, 144, 138),
+            sidebar_bg: Color32::from_rgb(30, 31, 28),
+            activity_bar_bg: Color32::from_rgb(30, 31, 28),
+            activity_bar_fg: Color32::from_rgb(144, 144, 138),
+            activity_bar_active: Color32::from_rgb(248, 248, 242),
+            title_bar_bg: Color32::from_rgb(30, 31, 28),
+            tab_active_bg: Color32::from_rgb(39, 40, 34),
+            tab_inactive_bg: Color32::from_rgb(30, 31, 28),
+            tab_border: Color32::from_rgb(56, 57, 50),
+            panel_bg: Color32::from_rgb(30, 31, 28),
+            card_bg: Color32::from_rgb(46, 47, 40),
+            status_bar_bg: Color32::from_rgb(65, 67, 57),
+            status_bar_fg: Color32::from_rgb(248, 248, 242),
+            accent: Color32::from_rgb(166, 226, 46),
+            accent_hover: Color32::from_rgb(142, 200, 35),
+            border: Color32::from_rgb(58, 60, 52),
+            hover_bg: Color32::from_rgb(62, 61, 50),
+            selection_bg: Color32::from_rgb(73, 72, 62),
+            text_muted: Color32::from_rgb(152, 152, 144),
+            text_bright: Color32::from_rgb(248, 248, 242),
+            success: Color32::from_rgb(166, 226, 46),
+            warning: Color32::from_rgb(230, 219, 116),
+            error: Color32::from_rgb(249, 38, 114),
+            info: Color32::from_rgb(102, 217, 239),
+            input_bg: Color32::from_rgb(50, 51, 44),
+        }
+    }
+
+    pub fn dracula() -> Self {
+        Self {
+            is_dark: true,
+            editor_bg: Color32::from_rgb(40, 42, 54),
+            editor_fg: Color32::from_rgb(248, 248, 242),
+            line_number: Color32::from_rgb(98, 114, 164),
+            sidebar_bg: Color32::from_rgb(33, 34, 44),
+            activity_bar_bg: Color32::from_rgb(33, 34, 44),
+            activity_bar_fg: Color32::from_rgb(98, 114, 164),
+            activity_bar_active: Color32::from_rgb(248, 248, 242),
+            title_bar_bg: Color32::from_rgb(33, 34, 44),
+            tab_active_bg: Color32::from_rgb(40, 42, 54),
+            tab_inactive_bg: Color32::from_rgb(33, 34, 44),
+            tab_border: Color32::from_rgb(68, 71, 90),
+            panel_bg: Color32::from_rgb(33, 34, 44),
+            card_bg: Color32::from_rgb(47, 50, 64),
+            status_bar_bg: Color32::from_rgb(25, 26, 33),
+            status_bar_fg: Color32::from_rgb(248, 248, 242),
+            accent: Color32::from_rgb(189, 147, 249),
+            accent_hover: Color32::from_rgb(166, 120, 235),
+            border: Color32::from_rgb(68, 71, 90),
+            hover_bg: Color32::from_rgb(56, 59, 75),
+            selection_bg: Color32::from_rgb(68, 71, 90),
+            text_muted: Color32::from_rgb(139, 148, 184),
+            text_bright: Color32::from_rgb(248, 248, 242),
+            success: Color32::from_rgb(80, 250, 123),
+            warning: Color32::from_rgb(241, 250, 140),
+            error: Color32::from_rgb(255, 85, 85),
+            info: Color32::from_rgb(139, 233, 253),
+            input_bg: Color32::from_rgb(50, 53, 68),
+        }
+    }
+
+    pub fn one_dark_pro() -> Self {
+        Self {
+            is_dark: true,
+            editor_bg: Color32::from_rgb(40, 44, 52),
+            editor_fg: Color32::from_rgb(171, 178, 191),
+            line_number: Color32::from_rgb(92, 99, 112),
+            sidebar_bg: Color32::from_rgb(33, 37, 43),
+            activity_bar_bg: Color32::from_rgb(33, 37, 43),
+            activity_bar_fg: Color32::from_rgb(127, 132, 142),
+            activity_bar_active: Color32::from_rgb(215, 218, 224),
+            title_bar_bg: Color32::from_rgb(33, 37, 43),
+            tab_active_bg: Color32::from_rgb(40, 44, 52),
+            tab_inactive_bg: Color32::from_rgb(33, 37, 43),
+            tab_border: Color32::from_rgb(52, 58, 69),
+            panel_bg: Color32::from_rgb(33, 37, 43),
+            card_bg: Color32::from_rgb(44, 49, 58),
+            status_bar_bg: Color32::from_rgb(33, 37, 43),
+            status_bar_fg: Color32::from_rgb(171, 178, 191),
+            accent: Color32::from_rgb(82, 139, 255),
+            accent_hover: Color32::from_rgb(66, 120, 232),
+            border: Color32::from_rgb(56, 62, 74),
+            hover_bg: Color32::from_rgb(50, 56, 66),
+            selection_bg: Color32::from_rgb(62, 68, 81),
+            text_muted: Color32::from_rgb(127, 132, 142),
+            text_bright: Color32::from_rgb(220, 223, 228),
+            success: Color32::from_rgb(152, 195, 121),
+            warning: Color32::from_rgb(229, 192, 123),
+            error: Color32::from_rgb(224, 108, 117),
+            info: Color32::from_rgb(97, 175, 239),
+            input_bg: Color32::from_rgb(49, 54, 64),
+        }
+    }
+
+    pub fn nord() -> Self {
+        Self {
+            is_dark: true,
+            editor_bg: Color32::from_rgb(46, 52, 64),
+            editor_fg: Color32::from_rgb(216, 222, 233),
+            line_number: Color32::from_rgb(76, 86, 106),
+            sidebar_bg: Color32::from_rgb(41, 46, 57),
+            activity_bar_bg: Color32::from_rgb(41, 46, 57),
+            activity_bar_fg: Color32::from_rgb(129, 161, 193),
+            activity_bar_active: Color32::from_rgb(236, 239, 244),
+            title_bar_bg: Color32::from_rgb(41, 46, 57),
+            tab_active_bg: Color32::from_rgb(46, 52, 64),
+            tab_inactive_bg: Color32::from_rgb(41, 46, 57),
+            tab_border: Color32::from_rgb(59, 66, 82),
+            panel_bg: Color32::from_rgb(41, 46, 57),
+            card_bg: Color32::from_rgb(53, 60, 74),
+            status_bar_bg: Color32::from_rgb(41, 46, 57),
+            status_bar_fg: Color32::from_rgb(216, 222, 233),
+            accent: Color32::from_rgb(136, 192, 208),
+            accent_hover: Color32::from_rgb(112, 172, 190),
+            border: Color32::from_rgb(59, 66, 82),
+            hover_bg: Color32::from_rgb(59, 66, 82),
+            selection_bg: Color32::from_rgb(67, 76, 94),
+            text_muted: Color32::from_rgb(143, 155, 175),
+            text_bright: Color32::from_rgb(236, 239, 244),
+            success: Color32::from_rgb(163, 190, 140),
+            warning: Color32::from_rgb(235, 203, 139),
+            error: Color32::from_rgb(191, 97, 106),
+            info: Color32::from_rgb(129, 161, 193),
+            input_bg: Color32::from_rgb(59, 66, 82),
+        }
+    }
+
+    pub fn solarized_dark() -> Self {
+        Self {
+            is_dark: true,
+            editor_bg: Color32::from_rgb(0, 43, 54),
+            editor_fg: Color32::from_rgb(147, 161, 161),
+            line_number: Color32::from_rgb(88, 110, 117),
+            sidebar_bg: Color32::from_rgb(0, 33, 43),
+            activity_bar_bg: Color32::from_rgb(0, 33, 43),
+            activity_bar_fg: Color32::from_rgb(101, 123, 131),
+            activity_bar_active: Color32::from_rgb(238, 232, 213),
+            title_bar_bg: Color32::from_rgb(0, 33, 43),
+            tab_active_bg: Color32::from_rgb(0, 43, 54),
+            tab_inactive_bg: Color32::from_rgb(0, 33, 43),
+            tab_border: Color32::from_rgb(7, 54, 66),
+            panel_bg: Color32::from_rgb(0, 33, 43),
+            card_bg: Color32::from_rgb(7, 54, 66),
+            status_bar_bg: Color32::from_rgb(0, 33, 43),
+            status_bar_fg: Color32::from_rgb(147, 161, 161),
+            accent: Color32::from_rgb(38, 139, 210),
+            accent_hover: Color32::from_rgb(30, 118, 182),
+            border: Color32::from_rgb(7, 54, 66),
+            hover_bg: Color32::from_rgb(7, 54, 66),
+            selection_bg: Color32::from_rgb(7, 54, 66),
+            text_muted: Color32::from_rgb(101, 123, 131),
+            text_bright: Color32::from_rgb(238, 232, 213),
+            success: Color32::from_rgb(133, 153, 0),
+            warning: Color32::from_rgb(181, 137, 0),
+            error: Color32::from_rgb(220, 50, 47),
+            info: Color32::from_rgb(42, 161, 152),
+            input_bg: Color32::from_rgb(7, 54, 66),
         }
     }
 
@@ -200,54 +404,56 @@ impl ThemePalette {
         visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0, self.border);
         visuals.widgets.noninteractive.corner_radius = CornerRadius::same(4);
 
-        // Image 2 style: sleek black default fill with crisp subtle border, brightening to accent blue on hover
+        // Cohesive natural button & control styling with subtle 1px border (no harsh outlines)
         visuals.widgets.inactive.bg_fill = if self.is_dark {
-            Color32::from_rgb(18, 20, 24) // crisp dark/black default fill
+            Color32::from_rgb(44, 47, 52)
         } else {
-            Color32::from_rgb(240, 243, 248)
+            Color32::from_rgb(234, 237, 242)
         };
+        visuals.widgets.inactive.weak_bg_fill = visuals.widgets.inactive.bg_fill;
         visuals.widgets.inactive.fg_stroke = Stroke::new(1.0, self.editor_fg);
         visuals.widgets.inactive.bg_stroke = Stroke::new(
-            1.2,
+            1.0,
             if self.is_dark {
-                Color32::from_rgb(88, 98, 114) // crisp visible default border
+                Color32::from_rgb(68, 72, 80)
             } else {
-                Color32::from_rgb(168, 178, 194)
+                Color32::from_rgb(192, 198, 208)
             },
         );
-        visuals.widgets.inactive.corner_radius = CornerRadius::same(6);
+        visuals.widgets.inactive.corner_radius = CornerRadius::same(4);
+        visuals.widgets.inactive.expansion = 0.0;
 
         visuals.widgets.hovered.bg_fill = if self.is_dark {
-            Color32::from_rgb(36, 42, 52)
+            Color32::from_rgb(56, 60, 68)
         } else {
-            self.hover_bg
+            Color32::from_rgb(222, 227, 235)
         };
+        visuals.widgets.hovered.weak_bg_fill = visuals.widgets.hovered.bg_fill;
         visuals.widgets.hovered.fg_stroke = Stroke::new(1.0, self.text_bright);
-        visuals.widgets.hovered.bg_stroke = Stroke::new(1.4, self.accent);
-        visuals.widgets.hovered.corner_radius = CornerRadius::same(6);
+        visuals.widgets.hovered.bg_stroke = Stroke::new(1.0, self.accent);
+        visuals.widgets.hovered.corner_radius = CornerRadius::same(4);
+        visuals.widgets.hovered.expansion = 0.0;
 
         visuals.widgets.active.bg_fill = self.accent;
+        visuals.widgets.active.weak_bg_fill = self.accent;
         visuals.widgets.active.fg_stroke = Stroke::new(1.0, Color32::WHITE);
         visuals.widgets.active.bg_stroke = Stroke::new(1.0, self.accent_hover);
-        visuals.widgets.active.corner_radius = CornerRadius::same(6);
+        visuals.widgets.active.corner_radius = CornerRadius::same(4);
+        visuals.widgets.active.expansion = 0.0;
 
-        // Flat, compact controls like the workbench
-        let w = &mut visuals.widgets;
-        for v in [&mut w.inactive, &mut w.hovered, &mut w.active] {
-            v.corner_radius = CornerRadius::same(2);
-            v.bg_stroke = Stroke::NONE;
-            v.expansion = 0.0;
-        }
-        w.inactive.weak_bg_fill = if self.is_dark { Color32::from_rgb(49, 49, 49) } else { Color32::from_rgb(229, 229, 229) };
-        w.hovered.weak_bg_fill = self.hover_bg;
-        w.active.weak_bg_fill = self.accent;
+        visuals.widgets.open.bg_fill = visuals.widgets.hovered.bg_fill;
+        visuals.widgets.open.weak_bg_fill = visuals.widgets.hovered.bg_fill;
+        visuals.widgets.open.bg_stroke = Stroke::new(1.0, self.accent);
+        visuals.widgets.open.corner_radius = CornerRadius::same(4);
+        visuals.widgets.open.expansion = 0.0;
+
         visuals.resize_corner_size = 8.0;
         ctx.set_visuals(visuals);
 
         let mut style = (*ctx.style()).clone();
-        // Generous spacious padding across menus, right-click context menus, sidebars & buttons
+        // Clean balanced spacing across menus, sidebars, and compact action buttons
         style.spacing.item_spacing = egui::vec2(6.0, 4.0);
-        style.spacing.button_padding = egui::vec2(10.0, 3.0);
+        style.spacing.button_padding = egui::vec2(9.0, 4.0);
         style.spacing.menu_margin = egui::Margin::symmetric(4, 4);
         style.spacing.window_margin = egui::Margin::same(12);
         style.spacing.indent = 16.0;
@@ -268,5 +474,24 @@ impl ThemePalette {
             egui::FontId::new(14.0, FontFamily::Monospace),
         );
         ctx.set_style(style);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn multiple_themes_available_and_distinct() {
+        let all = ThemeKind::all();
+        assert!(all.len() >= 7);
+        assert!(!ThemePalette::for_kind(ThemeKind::LightPlus).is_dark);
+        for &k in all {
+            if k != ThemeKind::LightPlus {
+                assert!(ThemePalette::for_kind(k).is_dark);
+            }
+            assert!(!k.label().is_empty());
+            assert!(!k.short_name().is_empty());
+        }
     }
 }

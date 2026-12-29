@@ -53,9 +53,12 @@ pub enum UiIcon {
     Trash,
     Refresh,
     Copy,
+    Paste,
     Insert,
     Send,
     Attach,
+    Save,
+    Rename,
     Filter,
     SidebarLeft,
     SidebarRight,
@@ -66,6 +69,7 @@ pub enum UiIcon {
     CollapseAll,
     ChevronRight,
     ChevronDown,
+    ChevronUp,
     MoreDots,
     Minimize,
     Maximize,
@@ -95,9 +99,12 @@ impl UiIcon {
             UiIcon::Trash => "trash.png",
             UiIcon::Refresh => "refresh.png",
             UiIcon::Copy => "copy.png",
+            UiIcon::Paste => "paste.png",
             UiIcon::Insert => "insert.png",
             UiIcon::Send => "send.png",
             UiIcon::Attach => "attach.png",
+            UiIcon::Save => "save.png",
+            UiIcon::Rename => "rename.png",
             UiIcon::Filter => "filter.png",
             UiIcon::SidebarLeft => "sidebar_left.png",
             UiIcon::SidebarRight => "sidebar_right.png",
@@ -108,6 +115,7 @@ impl UiIcon {
             UiIcon::CollapseAll => "collapse_all.png",
             UiIcon::ChevronRight => "chevron_right.png",
             UiIcon::ChevronDown => "chevron_down.png",
+            UiIcon::ChevronUp => "chevron_up.png",
             UiIcon::MoreDots => "more.png",
             UiIcon::Minimize => "minimize.png",
             UiIcon::Maximize => "maximize.png",
@@ -126,43 +134,87 @@ pub struct CustomIconPack {
     svg_dir: Option<PathBuf>,
 }
 
+fn resolve_icon_base_dirs(dir: &str) -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
+    let rel = PathBuf::from(dir);
+    if rel.is_dir() {
+        dirs.push(rel);
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        let mut cur = exe.parent();
+        for _ in 0..4 {
+            if let Some(p) = cur {
+                let cand = p.join(dir);
+                if cand.is_dir() && !dirs.contains(&cand) {
+                    dirs.push(cand);
+                }
+                cur = p.parent();
+            }
+        }
+    }
+    let manifest_cand = Path::new(env!("CARGO_MANIFEST_DIR")).join(dir);
+    if manifest_cand.is_dir() && !dirs.contains(&manifest_cand) {
+        dirs.push(manifest_cand);
+    }
+    if let Some(proj) = directories::ProjectDirs::from("io", "rustcode", "RustCode") {
+        let cfg_cand = proj.config_dir().join(dir);
+        if cfg_cand.is_dir() && !dirs.contains(&cfg_cand) {
+            dirs.push(cfg_cand);
+        }
+    }
+    dirs
+}
+
 impl CustomIconPack {
     pub fn load_from_dir(ctx: &egui::Context, dir: &str) -> Self {
         let mut ui_textures = HashMap::new();
-        let base = Path::new(dir);
-        if let Ok(entries) = std::fs::read_dir(base) {
-            for entry in entries.flatten() {
-                let path = entry.path();
-                if path
-                    .extension()
-                    .and_then(|e| e.to_str())
-                    .map(|e| e.eq_ignore_ascii_case("png"))
-                    .unwrap_or(false)
-                {
-                    if let (Some(fname), Ok(img)) = (
-                        path.file_name().and_then(|n| n.to_str()),
-                        image::open(&path),
-                    ) {
-                        let rgba = img.to_rgba8();
-                        let size = [rgba.width() as usize, rgba.height() as usize];
-                        let ci = ColorImage::from_rgba_unmultiplied(size, &rgba.into_raw());
-                        let tex = ctx.load_texture(
-                            format!("ui_icon_{}", fname),
-                            ci,
-                            TextureOptions::LINEAR,
-                        );
-                        ui_textures.insert(fname.to_lowercase(), tex);
+        let base_dirs = resolve_icon_base_dirs(dir);
+
+        if let Some(base) = base_dirs.first() {
+            if let Ok(entries) = std::fs::read_dir(base) {
+                for entry in entries.flatten() {
+                    let path = entry.path();
+                    if path
+                        .extension()
+                        .and_then(|e| e.to_str())
+                        .map(|e| e.eq_ignore_ascii_case("png"))
+                        .unwrap_or(false)
+                    {
+                        if let (Some(fname), Ok(img)) = (
+                            path.file_name().and_then(|n| n.to_str()),
+                            image::open(&path),
+                        ) {
+                            let rgba = img.to_rgba8();
+                            let size = [rgba.width() as usize, rgba.height() as usize];
+                            let ci = ColorImage::from_rgba_unmultiplied(size, &rgba.into_raw());
+                            let tex = ctx.load_texture(
+                                format!("ui_icon_{}", fname),
+                                ci,
+                                TextureOptions::LINEAR,
+                            );
+                            ui_textures.insert(fname.to_lowercase(), tex);
+                        }
                     }
                 }
             }
         }
 
-        // Locate the real vscode-icons SVG directory
-        let svg_candidates = [
-            base.join("icons"),
-            base.join("vscode-icons-master").join("icons"),
-        ];
-        let svg_dir = svg_candidates.into_iter().find(|p| p.is_dir());
+        // Locate the real vscode-icons SVG directory across cwd, exe ancestors, manifest dir, and config
+        let mut svg_dir = None;
+        for base in &base_dirs {
+            let candidates = [
+                base.join("icons"),
+                base.join("vscode-icons-master").join("icons"),
+                base.to_path_buf(),
+            ];
+            if let Some(found) = candidates
+                .into_iter()
+                .find(|p| p.is_dir() && p.join("default_file.svg").is_file())
+            {
+                svg_dir = Some(found);
+                break;
+            }
+        }
 
         Self {
             ui_textures,
@@ -182,7 +234,26 @@ impl CustomIconPack {
         }
         let dir = self.svg_dir.as_ref()?;
         let path = dir.join(svg_name);
-        let tex = render_svg_to_texture(ctx, &path, 32);
+        let mut tex = if path.is_file() {
+            render_svg_to_texture(ctx, &path, 32)
+        } else {
+            None
+        };
+        if tex.is_none() && svg_name != "default_file.svg" {
+            let fallback_name = if svg_name.contains("folder") && svg_name.contains("opened") {
+                "default_folder_opened.svg"
+            } else if svg_name.contains("folder") {
+                "default_folder.svg"
+            } else {
+                "default_file.svg"
+            };
+            if svg_name != fallback_name {
+                let fb_path = dir.join(fallback_name);
+                if fb_path.is_file() {
+                    tex = render_svg_to_texture(ctx, &fb_path, 32);
+                }
+            }
+        }
         self.svg_cache
             .borrow_mut()
             .insert(svg_name.to_string(), tex.clone());
@@ -313,6 +384,59 @@ pub fn icon_btn(
         paint_ui_icon(ui.painter(), icon_rect.center(), icon, size_px * 0.5, color);
     }
     resp.on_hover_text(tooltip).clicked()
+}
+
+/// Apply VS Code File/Edit dropdown menu visuals (borderless flat rows + subtle hover highlight).
+pub fn apply_menu_popup_visuals(ui: &mut egui::Ui, palette: &ThemePalette) {
+    let visuals = ui.visuals_mut();
+    visuals.widgets.inactive.bg_fill = Color32::TRANSPARENT;
+    visuals.widgets.inactive.weak_bg_fill = Color32::TRANSPARENT;
+    visuals.widgets.inactive.bg_stroke = Stroke::NONE;
+    visuals.widgets.hovered.bg_fill = palette.hover_bg;
+    visuals.widgets.hovered.weak_bg_fill = palette.hover_bg;
+    visuals.widgets.hovered.bg_stroke = Stroke::NONE;
+    visuals.widgets.active.bg_fill = palette.accent;
+    visuals.widgets.active.weak_bg_fill = palette.accent;
+    visuals.widgets.active.bg_stroke = Stroke::NONE;
+    visuals.widgets.open.bg_stroke = Stroke::NONE;
+    visuals.button_frame = false;
+}
+
+/// Menu/context-menu row with a crisp leading icon aligned in a fixed 16px column.
+pub fn icon_menu_item(
+    ui: &mut egui::Ui,
+    pack: &CustomIconPack,
+    icon: UiIcon,
+    label: &str,
+    text_color: Color32,
+    icon_color: Color32,
+    palette: &ThemePalette,
+) -> bool {
+    let desired_w = ui.available_width().max(150.0);
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(desired_w, 26.0), egui::Sense::click());
+    if resp.hovered() {
+        ui.painter().rect_filled(rect, CornerRadius::same(4), palette.hover_bg);
+    }
+    let icon_center = Pos2::new(rect.left() + 14.0, rect.center().y);
+    if let Some(tex) = pack.get(icon) {
+        let ir = Rect::from_center_size(icon_center, Vec2::splat(13.0));
+        ui.painter().image(
+            tex.id(),
+            ir,
+            Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
+            Color32::WHITE,
+        );
+    } else {
+        paint_ui_icon(ui.painter(), icon_center, icon, 6.0, icon_color);
+    }
+    ui.painter().text(
+        Pos2::new(rect.left() + 28.0, rect.center().y),
+        egui::Align2::LEFT_CENTER,
+        label,
+        egui::FontId::proportional(13.0),
+        if resp.hovered() { palette.text_bright } else { text_color },
+    );
+    resp.clicked()
 }
 
 /// Clean borderless rounded-hollow Play triangle (and Stop outline) — no enclosing rectangle box.
@@ -457,10 +581,14 @@ pub fn paint_ui_icon(p: &egui::Painter, c: Pos2, icon: UiIcon, r: f32, color: Co
     let st = Stroke::new((r * 0.17).max(1.2), color);
     match icon {
         UiIcon::Explorer => {
-            let back = Rect::from_min_size(c + Vec2::new(-r * 0.85, -r * 0.95), Vec2::new(r * 1.15, r * 1.35));
-            let front = Rect::from_min_size(c + Vec2::new(-r * 0.3, -r * 0.5), Vec2::new(r * 1.18, r * 1.42));
-            p.rect_stroke(back, CornerRadius::same(1), st, egui::StrokeKind::Inside);
-            p.rect_filled(front, CornerRadius::same(1), Color32::from_rgba_unmultiplied(0, 0, 0, 180));
+            let back_tl = c + Vec2::new(-r * 0.85, -r * 0.9);
+            let back_tr_x = c.x + r * 0.28;
+            let front = Rect::from_min_size(c + Vec2::new(-r * 0.28, -r * 0.48), Vec2::new(r * 1.15, r * 1.38));
+            // Exposed L-outline of the back page so no opaque black fill is needed
+            p.line_segment([back_tl, Pos2::new(back_tr_x, back_tl.y)], st);
+            p.line_segment([back_tl, Pos2::new(back_tl.x, c.y + r * 0.45)], st);
+            p.line_segment([Pos2::new(back_tl.x, c.y + r * 0.45), Pos2::new(front.left(), c.y + r * 0.45)], st);
+            p.line_segment([Pos2::new(back_tr_x, back_tl.y), Pos2::new(back_tr_x, front.top())], st);
             p.rect_stroke(front, CornerRadius::same(1), st, egui::StrokeKind::Inside);
         }
         UiIcon::Search => {
@@ -621,6 +749,28 @@ pub fn paint_ui_icon(p: &egui::Painter, c: Pos2, icon: UiIcon, r: f32, color: Co
             p.rect_stroke(b, CornerRadius::same(1), st, egui::StrokeKind::Inside);
             p.rect_stroke(f, CornerRadius::same(1), st, egui::StrokeKind::Inside);
         }
+        UiIcon::Paste => {
+            let clip = Rect::from_center_size(c + Vec2::new(0.0, -r * 0.72), Vec2::new(r * 0.65, r * 0.32));
+            let board = Rect::from_center_size(c + Vec2::new(0.0, r * 0.12), Vec2::new(r * 1.25, r * 1.48));
+            p.rect_stroke(clip, CornerRadius::same(1), st, egui::StrokeKind::Inside);
+            p.rect_stroke(board, CornerRadius::same(2), st, egui::StrokeKind::Inside);
+            p.line_segment([c + Vec2::new(-r * 0.32, -r * 0.05), c + Vec2::new(r * 0.32, -r * 0.05)], st);
+            p.line_segment([c + Vec2::new(-r * 0.32, r * 0.32), c + Vec2::new(r * 0.32, r * 0.32)], st);
+        }
+        UiIcon::Save => {
+            let bx = Rect::from_center_size(c, Vec2::new(r * 1.5, r * 1.5));
+            p.rect_stroke(bx, CornerRadius::same(2), st, egui::StrokeKind::Inside);
+            let slot = Rect::from_min_size(Pos2::new(c.x - r * 0.42, bx.top()), Vec2::new(r * 0.84, r * 0.48));
+            p.rect_stroke(slot, CornerRadius::same(1), st, egui::StrokeKind::Inside);
+            let label = Rect::from_min_size(Pos2::new(c.x - r * 0.42, c.y + r * 0.12), Vec2::new(r * 0.84, r * 0.62));
+            p.rect_stroke(label, CornerRadius::same(1), st, egui::StrokeKind::Inside);
+        }
+        UiIcon::Rename => {
+            // Diagonal pencil
+            p.line_segment([c + Vec2::new(-r * 0.68, r * 0.68), c + Vec2::new(r * 0.45, -r * 0.45)], st);
+            p.line_segment([c + Vec2::new(-r * 0.45, r * 0.72), c + Vec2::new(r * 0.68, -r * 0.22)], st);
+            p.line_segment([c + Vec2::new(-r * 0.72, r * 0.72), c + Vec2::new(-r * 0.32, r * 0.68)], st);
+        }
         UiIcon::Insert => {
             p.line_segment([c + Vec2::new(-r * 0.7, 0.0), c + Vec2::new(r * 0.65, 0.0)], st);
             p.line_segment([c + Vec2::new(r * 0.18, -r * 0.52), c + Vec2::new(r * 0.68, 0.0)], st);
@@ -684,6 +834,10 @@ pub fn paint_ui_icon(p: &egui::Painter, c: Pos2, icon: UiIcon, r: f32, color: Co
             p.line_segment([c + Vec2::new(-r * 0.52, -r * 0.24), c + Vec2::new(0.0, r * 0.32)], st);
             p.line_segment([c + Vec2::new(0.0, r * 0.32), c + Vec2::new(r * 0.52, -r * 0.24)], st);
         }
+        UiIcon::ChevronUp => {
+            p.line_segment([c + Vec2::new(-r * 0.52, r * 0.24), c + Vec2::new(0.0, -r * 0.32)], st);
+            p.line_segment([c + Vec2::new(0.0, -r * 0.32), c + Vec2::new(r * 0.52, r * 0.24)], st);
+        }
         UiIcon::MoreDots => {
             for dx in [-r * 0.68, 0.0, r * 0.68] {
                 p.circle_filled(c + Vec2::new(dx, 0.0), (r * 0.16).max(1.2), color);
@@ -743,7 +897,7 @@ pub fn file_icon_spec(path: &Path, theme: IconThemeKind, palette: &ThemePalette)
         "json" => ("{}", Color32::from_rgb(203, 203, 65)),
         "toml" => ("TM", Color32::from_rgb(156, 175, 190)),
         "yml" | "yaml" => ("YM", Color32::from_rgb(203, 95, 110)),
-        "md" => ("M↓", Color32::from_rgb(81, 154, 226)),
+        "md" => ("MD", Color32::from_rgb(81, 154, 226)),
         "sql" => ("SQ", Color32::from_rgb(220, 165, 65)),
         _ => ("TX", Color32::from_rgb(150, 155, 165)),
     };
@@ -833,4 +987,44 @@ pub fn load_embedded_window_icon() -> Option<egui::IconData> {
         width,
         height,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn svg_pack_resolves_and_rasterizes() {
+        let dirs = resolve_icon_base_dirs("icons");
+        assert!(!dirs.is_empty(), "expected icons directory to resolve");
+
+        let svg_dir = dirs
+            .iter()
+            .flat_map(|b| [b.join("icons"), b.join("vscode-icons-master").join("icons"), b.to_path_buf()])
+            .find(|p| p.is_dir() && p.join("default_file.svg").is_file())
+            .expect("expected SVG pack directory containing default_file.svg");
+
+        for sample in [
+            "default_file.svg",
+            "default_folder.svg",
+            "default_folder_opened.svg",
+            "file_type_rust.svg",
+            "file_type_python.svg",
+            "file_type_js_official.svg",
+            "file_type_typescript_official.svg",
+        ] {
+            let path = svg_dir.join(sample);
+            assert!(path.is_file(), "missing expected SVG: {}", path.display());
+            let data = std::fs::read(&path).expect("read svg");
+            let opt = resvg::usvg::Options::default();
+            let tree = resvg::usvg::Tree::from_data(&data, &opt).expect("parse svg");
+            let mut pixmap = resvg::tiny_skia::Pixmap::new(32, 32).expect("pixmap");
+            let size = tree.size();
+            let scale = (32.0 / size.width().max(1.0)).min(32.0 / size.height().max(1.0));
+            let transform = resvg::tiny_skia::Transform::from_scale(scale, scale);
+            resvg::render(&tree, transform, &mut pixmap.as_mut());
+            let has_opaque_pixels = pixmap.data().chunks_exact(4).any(|px| px[3] > 0);
+            assert!(has_opaque_pixels, "SVG rasterized empty: {}", sample);
+        }
+    }
 }

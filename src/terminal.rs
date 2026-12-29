@@ -1,5 +1,5 @@
 //! VS Code "Dark Modern" style integrated terminal. Requires vt100 = "0.16".
-use crate::icons::CustomIconPack;
+use crate::icons::{apply_menu_popup_visuals, icon_btn, icon_menu_item, paint_ui_icon, CustomIconPack, UiIcon};
 use crate::theme::ThemePalette;
 use eframe::egui::{self, pos2, vec2, Align2, Color32, FontId, Key, Rect, Sense, Stroke};
 use portable_pty::{native_pty_system, ChildKiller, CommandBuilder, MasterPty, PtySize};
@@ -193,7 +193,15 @@ impl Session {
         }
     }
 
-    fn show(&mut self, ui: &mut egui::Ui, rect: Rect, font: FontId, take_focus: bool) {
+    fn show(
+        &mut self,
+        ui: &mut egui::Ui,
+        rect: Rect,
+        font: FontId,
+        take_focus: bool,
+        palette: &ThemePalette,
+        icon_pack: &CustomIconPack,
+    ) {
         let id = ui.id().with("terminal_grid");
         let resp = ui.interact(rect, id, Sense::click_and_drag());
         if resp.clicked() || resp.drag_started() || take_focus {
@@ -258,18 +266,20 @@ impl Session {
         }
 
         resp.context_menu(|ui| {
-            if ui.button("Copy").clicked() {
+            apply_menu_popup_visuals(ui, palette);
+            if icon_menu_item(ui, icon_pack, UiIcon::Copy, "Copy", palette.editor_fg, palette.text_muted, palette) {
                 if let Some(t) = self.selected_text() {
                     ui.ctx().copy_text(t);
                 }
                 ui.close_menu();
             }
-            if ui.button("Paste").clicked() {
+            if icon_menu_item(ui, icon_pack, UiIcon::Paste, "Paste", palette.editor_fg, palette.text_muted, palette) {
                 ui.ctx().send_viewport_cmd(egui::ViewportCommand::RequestPaste);
                 ui.memory_mut(|m| m.request_focus(id));
                 ui.close_menu();
             }
-            if ui.button("Clear").clicked() {
+            ui.separator();
+            if icon_menu_item(ui, icon_pack, UiIcon::Trash, "Clear", palette.editor_fg, palette.text_muted, palette) {
                 self.clear();
                 ui.close_menu();
             }
@@ -335,16 +345,6 @@ fn color(c: vt100::Color, default: Color32, bold: bool) -> Color32 {
         }
         vt100::Color::Idx(i) => Color32::from_gray(8 + (i - 232) * 10),
     }
-}
-
-/// Toolbar button with a codicon-like glyph.
-fn tool_button(ui: &mut egui::Ui, glyph: &str, tip: &str) -> bool {
-    let (rect, resp) = ui.allocate_exact_size(vec2(22.0, 22.0), Sense::click());
-    if resp.hovered() {
-        ui.painter().rect_filled(rect, 5.0, HOVER);
-    }
-    ui.painter().text(rect.center(), Align2::CENTER_CENTER, glyph, FontId::proportional(14.0), FG);
-    resp.on_hover_text(tip).clicked()
 }
 
 pub struct IntegratedTerminal {
@@ -448,8 +448,8 @@ impl IntegratedTerminal {
     pub fn render(
         &mut self,
         ui: &mut egui::Ui,
-        _palette: &ThemePalette,
-        _icon_pack: &CustomIconPack,
+        palette: &ThemePalette,
+        icon_pack: &CustomIconPack,
         font_size: f32,
         shell: &str,
         cwd: Option<&Path>,
@@ -483,25 +483,34 @@ impl IntegratedTerminal {
         );
         ui.painter().hline(title.x_range(), header.bottom() - 3.0, Stroke::new(1.0, ACCENT));
 
-        let bar = header.shrink2(vec2(8.0, 6.0));
+        let bar = header.shrink2(vec2(8.0, 5.0));
         ui.allocate_new_ui(egui::UiBuilder::new().max_rect(bar), |ui| {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = 4.0;
-                if tool_button(ui, "✖", "Close Panel") {
+                if icon_btn(ui, icon_pack, UiIcon::Close, "Close Panel", palette.text_muted, 12.5) {
                     self.close_requested = true;
                 }
-                let glyph = if self.maximized { "⏷" } else { "⏶" };
-                if tool_button(ui, glyph, "Maximize / Restore Panel") {
+                let max_icon = if self.maximized {
+                    UiIcon::ChevronDown
+                } else {
+                    UiIcon::ChevronUp
+                };
+                if icon_btn(ui, icon_pack, max_icon, "Maximize / Restore Panel", palette.text_muted, 12.5) {
                     self.maximized = !self.maximized;
                 }
-                if tool_button(ui, "🗑", "Kill Terminal") && !self.sessions.is_empty() {
+                if icon_btn(ui, icon_pack, UiIcon::Trash, "Kill Terminal", palette.text_muted, 12.5)
+                    && !self.sessions.is_empty()
+                {
                     self.remove(self.active);
                 }
-                if tool_button(ui, "➕", "New Terminal") {
+                if icon_btn(ui, icon_pack, UiIcon::Plus, "New Terminal", palette.text_muted, 12.5) {
                     self.new_session(shell, cwd, ctx.clone());
                 }
                 if let Some(s) = self.sessions.get(self.active) {
-                    ui.colored_label(FG, format!(">_ {}", s.name));
+                    ui.add_space(4.0);
+                    ui.colored_label(FG, &s.name);
+                    let (tr, _) = ui.allocate_exact_size(vec2(14.0, 14.0), Sense::hover());
+                    paint_ui_icon(ui.painter(), tr.center(), UiIcon::Terminal, 6.2, FG);
                 }
             });
         });
@@ -535,7 +544,7 @@ impl IntegratedTerminal {
 
         let focus = std::mem::take(&mut self.focus_next);
         if let Some(s) = self.sessions.get_mut(self.active) {
-            s.show(ui, body, FontId::monospace(font_size), focus);
+            s.show(ui, body, FontId::monospace(font_size), focus, palette, icon_pack);
         } else if let Some(err) = &self.status_error {
             ui.painter().text(body.min + vec2(20.0, 8.0), Align2::LEFT_TOP, err, FontId::proportional(13.0), color(vt100::Color::Idx(9), FG, false));
         }
