@@ -11,6 +11,7 @@ mod runner;
 mod settings;
 mod terminal;
 mod theme;
+mod viewer;
 mod wry_window;
 
 use app::CubeApp;

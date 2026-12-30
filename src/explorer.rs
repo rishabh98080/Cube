@@ -642,7 +642,7 @@ impl ProjectExplorer {
                     cancelled = true;
                 } else if resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
                     committed = true;
-                } else if !just_opened && resp.lost_focus() {
+                } else if !just_opened && (resp.lost_focus() || resp.clicked_elsewhere()) {
                     cancelled = true;
                 }
             });

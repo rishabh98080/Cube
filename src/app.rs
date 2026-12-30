@@ -18,6 +18,7 @@ use crate::runner::CodeRunner;
 use crate::settings::{AppSettings, LlmProvider};
 use crate::terminal::{classify_terminal_line_color, IntegratedTerminal};
 use crate::theme::{configure_standard_fonts, ThemeKind, ThemePalette};
+use crate::viewer::BuiltinViewer;
 use eframe::egui::{self, CornerRadius, FontFamily, FontId, RichText, Stroke, TextureHandle};
 use std::path::PathBuf;
 use std::process::Command;
@@ -127,6 +128,8 @@ pub struct CubeApp {
     logo_texture: Option<TextureHandle>,
     splash: Option<StartupSplash>,
     icon_pack: CustomIconPack,
+    viewer: BuiltinViewer,
+    preview_active_file: bool,
     first_frame: bool,
     pending_dialog: Option<std::sync::mpsc::Receiver<DialogResult>>,
 }
@@ -210,25 +213,11 @@ impl CubeApp {
             logo_texture,
             splash,
             icon_pack,
+            viewer: BuiltinViewer::new(),
+            preview_active_file: false,
             first_frame: true,
             pending_dialog: None,
         };
-
-        // Open a friendly starter untitled tab if nothing is open
-        app.new_untitled_tab();
-        if let Some(tab) = app.tabs.first_mut() {
-            tab.content = "// Welcome to Cube — a VS Code clone written in pure Rust!\n\
-// Try opening a folder from the Explorer (Ctrl+Shift+O), or press ▶ to run a file.\n\
-// Shortcuts: Ctrl+Shift+P (Command Palette) | Ctrl+P (Quick Open) | Ctrl+` (Terminal)\n\
-//            Ctrl+Shift+L (LLM Assistant) | Ctrl+B (Sidebar) | F5 (Run Code)\n\n\
-fn main() {\n\
-    println!(\"Hello from Cube!\");\n\
-}\n"
-            .to_string();
-            tab.saved_content = tab.content.clone();
-            tab.title = "welcome.rs".to_string();
-            tab.path = Some(PathBuf::from("welcome.rs"));
-        }
         app
     }
 
@@ -2357,7 +2346,8 @@ fn main() {\n\
                                 "UI Zoom Scale",
                                 "Scale the entire UI (also adjustable via Ctrl + Mouse Scroll Up/Down).",
                                 &mut |ui| {
-                                    ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                                    ui.horizontal(|ui| {
+                                        ui.spacing_mut().item_spacing.x = 8.0;
                                         changed |= ui
                                             .add(
                                                 egui::Slider::new(&mut self.settings.ui_zoom, 0.75..=2.0)
@@ -2370,6 +2360,69 @@ fn main() {\n\
                                             .clicked()
                                         {
                                             self.settings.ui_zoom = 1.0;
+                                            changed = true;
+                                        }
+                                    });
+                                },
+                            );
+                        }
+                        if self.settings.theme == ThemeKind::Custom {
+                            setting_row(
+                                ui,
+                                "Workbench",
+                                "Custom Theme Colors",
+                                "Customize every color including Editor Background, Text, Selection, Sidebar, Title Bar, Accent, Hover, and Borders.",
+                                &mut |ui| {
+                                    let ct = &mut self.settings.custom_theme;
+                                    changed |= ui.checkbox(&mut ct.is_dark, "Dark base syntax theme").changed();
+                                    ui.add_space(4.0);
+                                    egui::Grid::new("custom_theme_grid")
+                                        .num_columns(4)
+                                        .spacing([14.0, 6.0])
+                                        .show(ui, |ui| {
+                                            let fields: [(&str, &mut [u8; 3]); 11] = [
+                                                ("Editor BG", &mut ct.editor_bg),
+                                                ("Editor Text", &mut ct.editor_fg),
+                                                ("Selection", &mut ct.selection_bg),
+                                                ("Accent", &mut ct.accent),
+                                                ("Sidebar BG", &mut ct.sidebar_bg),
+                                                ("Title Bar", &mut ct.title_bar_bg),
+                                                ("Hover BG", &mut ct.hover_bg),
+                                                ("Border", &mut ct.border),
+                                                ("Input BG", &mut ct.input_bg),
+                                                ("Bright Text", &mut ct.text_bright),
+                                                ("Muted Text", &mut ct.text_muted),
+                                            ];
+                                            for (idx, (lbl, rgb)) in fields.into_iter().enumerate() {
+                                                ui.label(RichText::new(lbl).small());
+                                                if ui.color_edit_button_srgb(rgb).changed() {
+                                                    changed = true;
+                                                }
+                                                if idx % 2 == 1 {
+                                                    ui.end_row();
+                                                }
+                                            }
+                                        });
+                                    ui.add_space(6.0);
+                                    ui.horizontal(|ui| {
+                                        if ui.small_button("Reset to Dark+").clicked() {
+                                            self.settings.custom_theme = crate::theme::CustomThemeColors::default();
+                                            changed = true;
+                                        }
+                                        if ui.small_button("Reset to Light+").clicked() {
+                                            let mut lc = crate::theme::CustomThemeColors::default();
+                                            lc.is_dark = false;
+                                            lc.editor_bg = [255, 255, 255];
+                                            lc.editor_fg = [36, 41, 47];
+                                            lc.sidebar_bg = [245, 246, 248];
+                                            lc.title_bar_bg = [235, 237, 240];
+                                            lc.selection_bg = [173, 214, 255];
+                                            lc.hover_bg = [227, 232, 240];
+                                            lc.border = [212, 217, 224];
+                                            lc.input_bg = [255, 255, 255];
+                                            lc.text_bright = [22, 27, 34];
+                                            lc.text_muted = [100, 109, 120];
+                                            self.settings.custom_theme = lc;
                                             changed = true;
                                         }
                                     });
@@ -2409,15 +2462,25 @@ fn main() {\n\
                                 "Font Size",
                                 "Controls the font size in pixels inside the code editor.",
                                 &mut |ui| {
-                                    changed |= ui
-                                        .add_sized(
-                                            [160.0, 26.0],
-                                            egui::DragValue::new(&mut self.settings.font_size)
-                                                .range(10.0..=32.0)
-                                                .speed(0.5)
-                                                .suffix(" px"),
-                                        )
-                                        .changed();
+                                    ui.horizontal(|ui| {
+                                        if ui.add_sized([28.0, 26.0], egui::Button::new("−")).clicked() {
+                                            self.settings.font_size = (self.settings.font_size - 1.0).max(10.0);
+                                            changed = true;
+                                        }
+                                        changed |= ui
+                                            .add_sized(
+                                                [96.0, 26.0],
+                                                egui::DragValue::new(&mut self.settings.font_size)
+                                                    .range(10.0..=32.0)
+                                                    .speed(0.5)
+                                                    .suffix(" px"),
+                                            )
+                                            .changed();
+                                        if ui.add_sized([28.0, 26.0], egui::Button::new("+")).clicked() {
+                                            self.settings.font_size = (self.settings.font_size + 1.0).min(32.0);
+                                            changed = true;
+                                        }
+                                    });
                                 },
                             );
                         }
@@ -2428,13 +2491,24 @@ fn main() {\n\
                                 "Tab Size",
                                 "The number of spaces a tab is equal to.",
                                 &mut |ui| {
-                                    changed |= ui
-                                        .add_sized(
-                                            [160.0, 26.0],
-                                            egui::DragValue::new(&mut self.settings.tab_size)
-                                                .range(2..=8),
-                                        )
-                                        .changed();
+                                    ui.horizontal(|ui| {
+                                        if ui.add_sized([28.0, 26.0], egui::Button::new("−")).clicked() {
+                                            self.settings.tab_size = self.settings.tab_size.saturating_sub(1).max(2);
+                                            changed = true;
+                                        }
+                                        changed |= ui
+                                            .add_sized(
+                                                [96.0, 26.0],
+                                                egui::DragValue::new(&mut self.settings.tab_size)
+                                                    .range(2..=8)
+                                                    .suffix(" spaces"),
+                                            )
+                                            .changed();
+                                        if ui.add_sized([28.0, 26.0], egui::Button::new("+")).clicked() {
+                                            self.settings.tab_size = (self.settings.tab_size + 1).min(8);
+                                            changed = true;
+                                        }
+                                    });
                                 },
                             );
                         }
@@ -3408,6 +3482,46 @@ fn main() {\n\
                         });
                     });
                     return;
+                }
+
+        // Built-in rich previewer for Images, PDF, DOCX, XLSX, PPTX, MD, CSV, HTML
+                if let Some(tab) = self.tabs.get(self.active_tab) {
+                    let ext = tab.extension().map(|s| s.to_ascii_lowercase()).unwrap_or_default();
+                    let is_img = BuiltinViewer::is_image_ext(&ext);
+                    let is_office_or_pdf = matches!(ext.as_str(), "pdf" | "docx" | "xlsx" | "pptx");
+                    let is_md_or_csv = matches!(ext.as_str(), "md" | "markdown" | "csv");
+                    if is_img || is_office_or_pdf {
+                        if let Some(path) = tab.path.clone() {
+                            if is_img {
+                                self.viewer.render_image(ui, ctx, &path, palette);
+                            } else {
+                                BuiltinViewer::render_document(ui, &path, palette);
+                            }
+                            return;
+                        }
+                    }
+                    if is_md_or_csv {
+                        ui.horizontal(|ui| {
+                            let lbl = if self.preview_active_file {
+                                "Edit Source"
+                            } else if ext == "csv" {
+                                "Table Preview"
+                            } else {
+                                "Markdown Preview"
+                            };
+                            if ui.small_button(lbl).clicked() {
+                                self.preview_active_file = !self.preview_active_file;
+                            }
+                        });
+                        if self.preview_active_file {
+                            if ext == "csv" {
+                                BuiltinViewer::render_csv(ui, &tab.content, palette);
+                            } else {
+                                BuiltinViewer::render_markdown(ui, &tab.content, palette);
+                            }
+                            return;
+                        }
+                    }
                 }
 
                 // Active Editor Body
@@ -4430,21 +4544,26 @@ impl eframe::App for CubeApp {
             }
         }
 
-        // Apply theme if changed or first frame
-        if self.applied_theme != Some(self.settings.theme) || self.first_frame {
-            let p = ThemePalette::for_kind(self.settings.theme);
+        // Apply theme if changed or first frame (supports Custom theme live!)
+        let palette = if self.settings.theme == ThemeKind::Custom {
+            let p = self.settings.custom_theme.to_palette();
             p.apply_to_ctx(ctx);
-            self.applied_theme = Some(self.settings.theme);
-            self.first_frame = false;
-        }
+            p
+        } else {
+            let p = ThemePalette::for_kind(self.settings.theme);
+            if self.applied_theme != Some(self.settings.theme) || self.first_frame {
+                p.apply_to_ctx(ctx);
+                self.applied_theme = Some(self.settings.theme);
+                self.first_frame = false;
+            }
+            p
+        };
 
         // Apply UI zoom factor if changed
         if (self.applied_zoom - self.settings.ui_zoom).abs() > 0.001 {
             ctx.set_zoom_factor(self.settings.ui_zoom);
             self.applied_zoom = self.settings.ui_zoom;
         }
-
-        let palette = ThemePalette::for_kind(self.settings.theme);
 
         // Handle VS Code shortcuts
         self.handle_shortcuts(ctx);

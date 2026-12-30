@@ -1,5 +1,5 @@
 use crate::icons::IconThemeKind;
-use crate::theme::ThemeKind;
+use crate::theme::{CustomThemeColors, ThemeKind};
 use directories::ProjectDirs;
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -128,6 +128,7 @@ impl LlmProfile {
 #[serde(default)]
 pub struct AppSettings {
     pub theme: ThemeKind,
+    pub custom_theme: CustomThemeColors,
     pub icon_theme: IconThemeKind,
     pub ui_zoom: f32,
     pub font_size: f32,
@@ -160,6 +161,7 @@ impl Default for AppSettings {
         let default_shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/bash".to_string());
         Self {
             theme: ThemeKind::DarkPlus,
+            custom_theme: CustomThemeColors::default(),
             icon_theme: IconThemeKind::Seti,
             ui_zoom: 1.0,
             font_size: 18.0,

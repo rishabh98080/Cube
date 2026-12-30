@@ -18,6 +18,73 @@ pub enum ThemeKind {
     GruvboxDark,
     TokyoNight,
     QuietLight,
+    Custom,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CustomThemeColors {
+    pub is_dark: bool,
+    pub editor_bg: [u8; 3],
+    pub editor_fg: [u8; 3],
+    pub sidebar_bg: [u8; 3],
+    pub title_bar_bg: [u8; 3],
+    pub accent: [u8; 3],
+    pub selection_bg: [u8; 3],
+    pub hover_bg: [u8; 3],
+    pub border: [u8; 3],
+    pub input_bg: [u8; 3],
+    pub text_bright: [u8; 3],
+    pub text_muted: [u8; 3],
+}
+
+impl Default for CustomThemeColors {
+    fn default() -> Self {
+        Self {
+            is_dark: true,
+            editor_bg: [30, 30, 46],
+            editor_fg: [205, 214, 244],
+            sidebar_bg: [24, 24, 37],
+            title_bar_bg: [17, 17, 27],
+            accent: [137, 180, 250],
+            selection_bg: [69, 71, 90],
+            hover_bg: [49, 50, 68],
+            border: [69, 71, 90],
+            input_bg: [49, 50, 68],
+            text_bright: [235, 240, 255],
+            text_muted: [147, 153, 178],
+        }
+    }
+}
+
+impl CustomThemeColors {
+    pub fn to_palette(&self) -> ThemePalette {
+        let mut p = if self.is_dark {
+            ThemePalette::dark_plus()
+        } else {
+            ThemePalette::light_plus()
+        };
+        let c = |a: [u8; 3]| Color32::from_rgb(a[0], a[1], a[2]);
+        p.is_dark = self.is_dark;
+        p.editor_bg = c(self.editor_bg);
+        p.tab_active_bg = c(self.editor_bg);
+        p.editor_fg = c(self.editor_fg);
+        p.sidebar_bg = c(self.sidebar_bg);
+        p.panel_bg = c(self.sidebar_bg);
+        p.tab_inactive_bg = c(self.sidebar_bg);
+        p.title_bar_bg = c(self.title_bar_bg);
+        p.activity_bar_bg = c(self.title_bar_bg);
+        p.accent = c(self.accent);
+        p.accent_hover = c(self.accent);
+        p.selection_bg = c(self.selection_bg);
+        p.hover_bg = c(self.hover_bg);
+        p.border = c(self.border);
+        p.tab_border = c(self.border);
+        p.input_bg = c(self.input_bg);
+        p.card_bg = c(self.input_bg);
+        p.text_bright = c(self.text_bright);
+        p.text_muted = c(self.text_muted);
+        p
+    }
 }
 
 impl ThemeKind {
@@ -36,6 +103,7 @@ impl ThemeKind {
             ThemeKind::GruvboxDark,
             ThemeKind::TokyoNight,
             ThemeKind::QuietLight,
+            ThemeKind::Custom,
         ]
     }
 
@@ -54,6 +122,7 @@ impl ThemeKind {
             ThemeKind::GruvboxDark => "Gruvbox Dark",
             ThemeKind::TokyoNight => "Tokyo Night",
             ThemeKind::QuietLight => "Quiet Light",
+            ThemeKind::Custom => "Custom Theme (User Colors)",
         }
     }
 
@@ -72,6 +141,7 @@ impl ThemeKind {
             ThemeKind::GruvboxDark => "Gruvbox",
             ThemeKind::TokyoNight => "Tokyo Night",
             ThemeKind::QuietLight => "Quiet Light",
+            ThemeKind::Custom => "Custom",
         }
     }
 
@@ -81,6 +151,7 @@ impl ThemeKind {
             ThemeKind::DarkPlus | ThemeKind::GitHubDark | ThemeKind::OneDarkPro => IconThemeKind::Seti,
             ThemeKind::Dracula | ThemeKind::CatppuccinMocha | ThemeKind::TokyoNight | ThemeKind::Monokai | ThemeKind::GruvboxDark => IconThemeKind::Material,
             ThemeKind::LightPlus | ThemeKind::GitHubLight | ThemeKind::QuietLight | ThemeKind::Nord | ThemeKind::SolarizedDark => IconThemeKind::Minimal,
+            ThemeKind::Custom => IconThemeKind::Seti,
         }
     }
 
@@ -185,6 +256,7 @@ impl ThemePalette {
             ThemeKind::GruvboxDark => Self::gruvbox_dark(),
             ThemeKind::TokyoNight => Self::tokyo_night(),
             ThemeKind::QuietLight => Self::quiet_light(),
+            ThemeKind::Custom => CustomThemeColors::default().to_palette(),
         }
     }
 
