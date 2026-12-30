@@ -40,6 +40,7 @@ pub struct WebPreviewPanel {
     pending: Arc<Mutex<Option<Result<ParsedPage, String>>>>,
     request_id: Arc<Mutex<u64>>,
     active_req_id: u64,
+    wry_child: Option<std::process::Child>,
 }
 
 impl Default for WebPreviewPanel {
@@ -56,6 +57,16 @@ impl Default for WebPreviewPanel {
             pending: Arc::new(Mutex::new(None)),
             request_id: Arc::new(Mutex::new(0)),
             active_req_id: 0,
+            wry_child: None,
+        }
+    }
+}
+
+impl Drop for WebPreviewPanel {
+    fn drop(&mut self) {
+        if let Some(mut child) = self.wry_child.take() {
+            let _ = child.kill();
+            let _ = child.wait();
         }
     }
 }
@@ -79,6 +90,11 @@ impl WebPreviewPanel {
     }
 
     pub fn poll(&mut self) {
+        if let Some(child) = self.wry_child.as_mut() {
+            if let Ok(Some(_)) = child.try_wait() {
+                self.wry_child = None;
+            }
+        }
         let res = self.pending.lock().ok().and_then(|mut s| s.take());
         if let Some(r) = res {
             self.is_loading = false;
@@ -91,6 +107,31 @@ impl WebPreviewPanel {
                 Err(e) => {
                     self.error = Some(e);
                 }
+            }
+        }
+    }
+
+    /// Launches a full native OS WebView (`wry`) window lazily for complete HTML5/CSS/JS rendering.
+    pub fn open_in_wry(&mut self, raw_url: &str) {
+        let url = normalize_url(raw_url);
+        let target = if url.is_empty() || url == HOME_URL {
+            "https://example.com".to_string()
+        } else {
+            url
+        };
+        if let Ok(exe) = std::env::current_exe() {
+            if let Some(mut old) = self.wry_child.take() {
+                let _ = old.kill();
+                let _ = old.wait();
+            }
+            if let Ok(child) = std::process::Command::new(exe)
+                .args(["--browser", &target])
+                .spawn()
+            {
+                self.wry_child = Some(child);
+                self.error = None;
+            } else {
+                self.error = Some("Failed to spawn wry WebView process.".to_string());
             }
         }
     }
@@ -258,7 +299,7 @@ impl WebPreviewPanel {
                     }
 
                     // Address bar
-                    let addr_w = (ui.available_width() - 108.0).max(120.0);
+                    let addr_w = (ui.available_width() - 184.0).max(120.0);
                     egui::Frame::new()
                         .fill(palette.input_bg)
                         .stroke(Stroke::new(1.0, palette.border))
@@ -297,6 +338,20 @@ impl WebPreviewPanel {
                     if icon_btn(ui, icon_pack, UiIcon::Send, "Navigate", palette.accent, 13.0) {
                         let u = self.url_input.clone();
                         self.navigate(&u, true, ctx.clone());
+                    }
+                    let wry_label = if self.wry_child.is_some() { "WebView ●" } else { "WebView" };
+                    if ui
+                        .add(
+                            egui::Button::new(RichText::new(wry_label).small().color(palette.text_bright))
+                                .fill(palette.accent.linear_multiply(0.28))
+                                .stroke(Stroke::new(1.0, palette.accent))
+                                .corner_radius(CornerRadius::same(4)),
+                        )
+                        .on_hover_text("Open full HTML5/CSS/JS page in lightweight native wry WebView")
+                        .clicked()
+                    {
+                        let u = self.url_input.clone();
+                        self.open_in_wry(&u);
                     }
                     if icon_btn(ui, icon_pack, UiIcon::OpenFolder, "Open in System Browser", palette.text_muted, 13.0) {
                         let target = self.url_input.trim();
@@ -596,7 +651,7 @@ impl WebPreviewPanel {
 fn home_page() -> ParsedPage {
     ParsedPage {
         url: HOME_URL.to_string(),
-        title: "RustCode Browser".to_string(),
+        title: "Cube Browser".to_string(),
         status_code: None,
         load_ms: 0,
         blocks: vec![
@@ -644,7 +699,7 @@ fn fetch_and_parse(url: &str) -> Result<ParsedPage, String> {
         (None, content)
     } else {
         let resp = ureq::get(url)
-            .set("User-Agent", "RustCode/0.1 (Lightweight Reader)")
+            .set("User-Agent", "Cube/0.1 (Lightweight Reader)")
             .timeout(std::time::Duration::from_secs(10))
             .call()
             .map_err(|e| format!("Request failed: {e}"))?;

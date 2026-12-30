@@ -144,19 +144,32 @@ fn resolve_icon_base_dirs(dir: &str) -> Vec<PathBuf> {
         let mut cur = exe.parent();
         for _ in 0..4 {
             if let Some(p) = cur {
-                let cand = p.join(dir);
-                if cand.is_dir() && !dirs.contains(&cand) {
-                    dirs.push(cand);
+                for cand in [
+                    p.join(dir),
+                    p.join("share").join("cube").join(dir),
+                ] {
+                    if cand.is_dir() && !dirs.contains(&cand) {
+                        dirs.push(cand);
+                    }
                 }
                 cur = p.parent();
             }
+        }
+    }
+    #[cfg(unix)]
+    for sys_dir in [
+        Path::new("/usr/share/cube").join(dir),
+        Path::new("/usr/local/share/cube").join(dir),
+    ] {
+        if sys_dir.is_dir() && !dirs.contains(&sys_dir) {
+            dirs.push(sys_dir);
         }
     }
     let manifest_cand = Path::new(env!("CARGO_MANIFEST_DIR")).join(dir);
     if manifest_cand.is_dir() && !dirs.contains(&manifest_cand) {
         dirs.push(manifest_cand);
     }
-    if let Some(proj) = directories::ProjectDirs::from("io", "rustcode", "RustCode") {
+    if let Some(proj) = directories::ProjectDirs::from("io", "cube", "Cube") {
         let cfg_cand = proj.config_dir().join(dir);
         if cfg_cand.is_dir() && !dirs.contains(&cfg_cand) {
             dirs.push(cfg_cand);
@@ -391,6 +404,9 @@ pub fn icon_btn(
 /// Apply VS Code File/Edit dropdown menu visuals (borderless flat rows + subtle hover highlight).
 pub fn apply_menu_popup_visuals(ui: &mut egui::Ui, palette: &ThemePalette) {
     let visuals = ui.visuals_mut();
+    visuals.window_fill = palette.sidebar_bg;
+    visuals.panel_fill = palette.sidebar_bg;
+    visuals.window_stroke = Stroke::new(1.0, palette.border);
     visuals.widgets.inactive.bg_fill = Color32::TRANSPARENT;
     visuals.widgets.inactive.weak_bg_fill = Color32::TRANSPARENT;
     visuals.widgets.inactive.bg_stroke = Stroke::NONE;
@@ -402,9 +418,11 @@ pub fn apply_menu_popup_visuals(ui: &mut egui::Ui, palette: &ThemePalette) {
     visuals.widgets.active.bg_stroke = Stroke::NONE;
     visuals.widgets.open.bg_stroke = Stroke::NONE;
     visuals.button_frame = false;
+    ui.spacing_mut().item_spacing.y = 2.0;
 }
 
 /// Menu/context-menu row with a crisp leading icon aligned in a fixed 16px column.
+/// Measures label width so text never overflows outside the popup rect.
 pub fn icon_menu_item(
     ui: &mut egui::Ui,
     pack: &CustomIconPack,
@@ -414,7 +432,10 @@ pub fn icon_menu_item(
     icon_color: Color32,
     palette: &ThemePalette,
 ) -> bool {
-    let desired_w = ui.available_width().max(150.0);
+    let font_id = egui::FontId::proportional(13.0);
+    let galley = ui.painter().layout_no_wrap(label.to_string(), font_id, text_color);
+    let min_needed_w = 28.0 + galley.size().x + 14.0;
+    let desired_w = ui.available_width().max(min_needed_w).max(180.0);
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(desired_w, 26.0), egui::Sense::click());
     if resp.hovered() {
         ui.painter().rect_filled(rect, CornerRadius::same(4), palette.hover_bg);
@@ -431,13 +452,9 @@ pub fn icon_menu_item(
     } else {
         paint_ui_icon(ui.painter(), icon_center, icon, 6.0, icon_color);
     }
-    ui.painter().text(
-        Pos2::new(rect.left() + 28.0, rect.center().y),
-        egui::Align2::LEFT_CENTER,
-        label,
-        egui::FontId::proportional(13.0),
-        if resp.hovered() { palette.text_bright } else { text_color },
-    );
+    let text_pos = Pos2::new(rect.left() + 28.0, rect.center().y - galley.size().y * 0.5);
+    let override_col = if resp.hovered() { palette.text_bright } else { text_color };
+    ui.painter().galley(text_pos, galley, override_col);
     resp.clicked()
 }
 
@@ -1035,10 +1052,17 @@ pub fn load_embedded_logo_texture(ctx: &egui::Context) -> Option<TextureHandle> 
     if EMBEDDED_APP_LOGO.is_empty() {
         return None;
     }
-    let img = image::load_from_memory(EMBEDDED_APP_LOGO).ok()?.to_rgba8();
-    let size = [img.width() as usize, img.height() as usize];
-    let color_image = ColorImage::from_rgba_unmultiplied(size, &img.into_raw());
-    Some(ctx.load_texture("rustcode_app_logo", color_image, TextureOptions::LINEAR))
+    let img = image::load_from_memory(EMBEDDED_APP_LOGO).ok()?;
+    // Pre-scale with Triangle filter so small 18–22px title-bar icons stay solid and crisp
+    let scaled = if img.width() > 64 || img.height() > 64 {
+        img.resize_exact(64, 64, image::imageops::FilterType::Triangle)
+    } else {
+        img
+    };
+    let rgba = scaled.to_rgba8();
+    let size = [rgba.width() as usize, rgba.height() as usize];
+    let color_image = ColorImage::from_rgba_unmultiplied(size, &rgba.into_raw());
+    Some(ctx.load_texture("cube_app_logo", color_image, TextureOptions::LINEAR))
 }
 
 /// Compile-time embedded OS window/taskbar icon.
@@ -1054,6 +1078,107 @@ pub fn load_embedded_window_icon() -> Option<egui::IconData> {
         width,
         height,
     })
+}
+
+/// Animated startup splash screen decoded from `logo/poster_loader.gif`.
+/// Dropped immediately once finished so it uses 0 MB of RAM during normal editing.
+pub struct StartupSplash {
+    frames: Vec<(TextureHandle, std::time::Duration)>,
+    aspect: f32,
+    started_at: std::time::Instant,
+    frame_idx: usize,
+    last_switch: std::time::Instant,
+    total_duration: std::time::Duration,
+}
+
+impl StartupSplash {
+    pub fn load(ctx: &egui::Context) -> Option<Self> {
+        use image::AnimationDecoder;
+        if EMBEDDED_POSTER_GIF.is_empty() {
+            return None;
+        }
+        let cursor = std::io::Cursor::new(EMBEDDED_POSTER_GIF);
+        let decoder = image::codecs::gif::GifDecoder::new(cursor).ok()?;
+        let mut frames = Vec::new();
+        let mut aspect = 16.0 / 9.0;
+        let mut total_ms: u64 = 0;
+
+        for (i, frame_res) in decoder.into_frames().take(60).enumerate() {
+            let Ok(frame) = frame_res else {
+                continue;
+            };
+            let (num, den) = frame.delay().numer_denom_ms();
+            let delay_ms = if den > 0 { (num / den).clamp(20, 250) } else { 50 } as u64;
+            let buf = frame.into_buffer();
+            let w = buf.width();
+            let h = buf.height();
+            if i == 0 && h > 0 {
+                aspect = w as f32 / h as f32;
+            }
+            let ci = ColorImage::from_rgba_unmultiplied([w as usize, h as usize], &buf.into_raw());
+            let tex = ctx.load_texture(format!("cube_splash_{i}"), ci, TextureOptions::LINEAR);
+            frames.push((tex, std::time::Duration::from_millis(delay_ms)));
+            total_ms = total_ms.saturating_add(delay_ms);
+        }
+
+        if frames.is_empty() {
+            return None;
+        }
+        let now = std::time::Instant::now();
+        let total_duration = std::time::Duration::from_millis(total_ms.clamp(1800, 3200));
+        Some(Self {
+            frames,
+            aspect,
+            started_at: now,
+            frame_idx: 0,
+            last_switch: now,
+            total_duration,
+        })
+    }
+
+    /// Renders the centered splash screen overlay. Returns `true` when done (caller should drop it).
+    pub fn show(&mut self, ctx: &egui::Context) -> bool {
+        let elapsed = self.started_at.elapsed();
+        let dismissed = ctx.input(|i| i.pointer.any_pressed() || i.keys_down.iter().next().is_some());
+        if dismissed || elapsed >= self.total_duration {
+            return true;
+        }
+
+        let current_delay = self.frames[self.frame_idx].1;
+        if self.last_switch.elapsed() >= current_delay {
+            self.frame_idx = (self.frame_idx + 1) % self.frames.len();
+            self.last_switch = std::time::Instant::now();
+        }
+        ctx.request_repaint_after(self.frames[self.frame_idx].1.min(std::time::Duration::from_millis(33)));
+
+        let screen = ctx.screen_rect();
+        egui::Area::new(egui::Id::new("cube_startup_splash"))
+            .order(egui::Order::Foreground)
+            .fixed_pos(screen.min)
+            .show(ctx, |ui| {
+                let (rect, _) = ui.allocate_exact_size(screen.size(), egui::Sense::click());
+                ui.painter().rect_filled(rect, 0.0, Color32::from_rgb(10, 10, 12));
+
+                let max_w = (screen.width() * 0.62).min(680.0).max(200.0);
+                let max_h = (screen.height() * 0.62).min(460.0).max(160.0);
+                let mut draw_w = max_w;
+                let mut draw_h = draw_w / self.aspect.max(0.2);
+                if draw_h > max_h {
+                    draw_h = max_h;
+                    draw_w = draw_h * self.aspect;
+                }
+                let img_rect = Rect::from_center_size(rect.center(), Vec2::new(draw_w, draw_h));
+                let tex = &self.frames[self.frame_idx].0;
+                ui.painter().image(
+                    tex.id(),
+                    img_rect,
+                    Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
+                    Color32::WHITE,
+                );
+            });
+
+        false
+    }
 }
 
 #[cfg(test)]

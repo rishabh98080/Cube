@@ -12,6 +12,12 @@ pub enum ThemeKind {
     OneDarkPro,
     Nord,
     SolarizedDark,
+    GitHubDark,
+    GitHubLight,
+    CatppuccinMocha,
+    GruvboxDark,
+    TokyoNight,
+    QuietLight,
 }
 
 impl ThemeKind {
@@ -24,6 +30,12 @@ impl ThemeKind {
             ThemeKind::OneDarkPro,
             ThemeKind::Nord,
             ThemeKind::SolarizedDark,
+            ThemeKind::GitHubDark,
+            ThemeKind::GitHubLight,
+            ThemeKind::CatppuccinMocha,
+            ThemeKind::GruvboxDark,
+            ThemeKind::TokyoNight,
+            ThemeKind::QuietLight,
         ]
     }
 
@@ -36,6 +48,12 @@ impl ThemeKind {
             ThemeKind::OneDarkPro => "One Dark Pro",
             ThemeKind::Nord => "Nord",
             ThemeKind::SolarizedDark => "Solarized Dark",
+            ThemeKind::GitHubDark => "GitHub Dark",
+            ThemeKind::GitHubLight => "GitHub Light",
+            ThemeKind::CatppuccinMocha => "Catppuccin Mocha",
+            ThemeKind::GruvboxDark => "Gruvbox Dark",
+            ThemeKind::TokyoNight => "Tokyo Night",
+            ThemeKind::QuietLight => "Quiet Light",
         }
     }
 
@@ -48,12 +66,27 @@ impl ThemeKind {
             ThemeKind::OneDarkPro => "One Dark Pro",
             ThemeKind::Nord => "Nord",
             ThemeKind::SolarizedDark => "Solarized Dark",
+            ThemeKind::GitHubDark => "GitHub Dark",
+            ThemeKind::GitHubLight => "GitHub Light",
+            ThemeKind::CatppuccinMocha => "Catppuccin",
+            ThemeKind::GruvboxDark => "Gruvbox",
+            ThemeKind::TokyoNight => "Tokyo Night",
+            ThemeKind::QuietLight => "Quiet Light",
+        }
+    }
+
+    pub fn recommended_icon_theme(&self) -> crate::icons::IconThemeKind {
+        use crate::icons::IconThemeKind;
+        match self {
+            ThemeKind::DarkPlus | ThemeKind::GitHubDark | ThemeKind::OneDarkPro => IconThemeKind::Seti,
+            ThemeKind::Dracula | ThemeKind::CatppuccinMocha | ThemeKind::TokyoNight | ThemeKind::Monokai | ThemeKind::GruvboxDark => IconThemeKind::Material,
+            ThemeKind::LightPlus | ThemeKind::GitHubLight | ThemeKind::QuietLight | ThemeKind::Nord | ThemeKind::SolarizedDark => IconThemeKind::Minimal,
         }
     }
 
     pub fn toggle(&self) -> Self {
         match self {
-            ThemeKind::LightPlus => ThemeKind::DarkPlus,
+            ThemeKind::LightPlus | ThemeKind::GitHubLight | ThemeKind::QuietLight => ThemeKind::DarkPlus,
             _ => ThemeKind::LightPlus,
         }
     }
@@ -146,7 +179,118 @@ impl ThemePalette {
             ThemeKind::OneDarkPro => Self::one_dark_pro(),
             ThemeKind::Nord => Self::nord(),
             ThemeKind::SolarizedDark => Self::solarized_dark(),
+            ThemeKind::GitHubDark => Self::github_dark(),
+            ThemeKind::GitHubLight => Self::github_light(),
+            ThemeKind::CatppuccinMocha => Self::catppuccin_mocha(),
+            ThemeKind::GruvboxDark => Self::gruvbox_dark(),
+            ThemeKind::TokyoNight => Self::tokyo_night(),
+            ThemeKind::QuietLight => Self::quiet_light(),
         }
+    }
+
+    pub fn github_dark() -> Self {
+        let mut p = Self::dark_plus();
+        p.editor_bg = Color32::from_rgb(13, 17, 23);
+        p.editor_fg = Color32::from_rgb(201, 209, 217);
+        p.sidebar_bg = Color32::from_rgb(1, 4, 9);
+        p.title_bar_bg = Color32::from_rgb(1, 4, 9);
+        p.activity_bar_bg = Color32::from_rgb(1, 4, 9);
+        p.panel_bg = Color32::from_rgb(13, 17, 23);
+        p.card_bg = Color32::from_rgb(22, 27, 34);
+        p.tab_active_bg = Color32::from_rgb(13, 17, 23);
+        p.tab_inactive_bg = Color32::from_rgb(22, 27, 34);
+        p.border = Color32::from_rgb(48, 54, 61);
+        p.hover_bg = Color32::from_rgb(33, 38, 45);
+        p.accent = Color32::from_rgb(88, 166, 255);
+        p.accent_hover = Color32::from_rgb(121, 192, 255);
+        p.input_bg = Color32::from_rgb(13, 17, 23);
+        p
+    }
+
+    pub fn github_light() -> Self {
+        let mut p = Self::light_plus();
+        p.editor_bg = Color32::from_rgb(255, 255, 255);
+        p.editor_fg = Color32::from_rgb(31, 35, 40);
+        p.sidebar_bg = Color32::from_rgb(246, 248, 250);
+        p.title_bar_bg = Color32::from_rgb(246, 248, 250);
+        p.activity_bar_bg = Color32::from_rgb(246, 248, 250);
+        p.border = Color32::from_rgb(208, 215, 222);
+        p.accent = Color32::from_rgb(9, 105, 218);
+        p
+    }
+
+    pub fn catppuccin_mocha() -> Self {
+        let mut p = Self::dracula();
+        p.editor_bg = Color32::from_rgb(30, 30, 46);
+        p.editor_fg = Color32::from_rgb(205, 214, 244);
+        p.sidebar_bg = Color32::from_rgb(24, 24, 37);
+        p.title_bar_bg = Color32::from_rgb(17, 17, 27);
+        p.activity_bar_bg = Color32::from_rgb(17, 17, 27);
+        p.panel_bg = Color32::from_rgb(24, 24, 37);
+        p.card_bg = Color32::from_rgb(49, 50, 68);
+        p.tab_active_bg = Color32::from_rgb(30, 30, 46);
+        p.tab_inactive_bg = Color32::from_rgb(24, 24, 37);
+        p.border = Color32::from_rgb(69, 71, 90);
+        p.hover_bg = Color32::from_rgb(49, 50, 68);
+        p.accent = Color32::from_rgb(137, 180, 250);
+        p.success = Color32::from_rgb(166, 227, 161);
+        p.warning = Color32::from_rgb(249, 226, 175);
+        p.error = Color32::from_rgb(243, 139, 168);
+        p.input_bg = Color32::from_rgb(49, 50, 68);
+        p
+    }
+
+    pub fn gruvbox_dark() -> Self {
+        let mut p = Self::monokai();
+        p.editor_bg = Color32::from_rgb(40, 40, 40);
+        p.editor_fg = Color32::from_rgb(235, 219, 178);
+        p.sidebar_bg = Color32::from_rgb(29, 32, 33);
+        p.title_bar_bg = Color32::from_rgb(29, 32, 33);
+        p.activity_bar_bg = Color32::from_rgb(29, 32, 33);
+        p.panel_bg = Color32::from_rgb(29, 32, 33);
+        p.card_bg = Color32::from_rgb(60, 56, 54);
+        p.tab_active_bg = Color32::from_rgb(40, 40, 40);
+        p.tab_inactive_bg = Color32::from_rgb(29, 32, 33);
+        p.border = Color32::from_rgb(80, 73, 69);
+        p.hover_bg = Color32::from_rgb(60, 56, 54);
+        p.accent = Color32::from_rgb(215, 153, 33);
+        p.success = Color32::from_rgb(152, 151, 26);
+        p.error = Color32::from_rgb(204, 36, 29);
+        p.input_bg = Color32::from_rgb(50, 48, 47);
+        p
+    }
+
+    pub fn tokyo_night() -> Self {
+        let mut p = Self::one_dark_pro();
+        p.editor_bg = Color32::from_rgb(26, 27, 38);
+        p.editor_fg = Color32::from_rgb(169, 177, 214);
+        p.sidebar_bg = Color32::from_rgb(22, 22, 30);
+        p.title_bar_bg = Color32::from_rgb(22, 22, 30);
+        p.activity_bar_bg = Color32::from_rgb(22, 22, 30);
+        p.panel_bg = Color32::from_rgb(22, 22, 30);
+        p.card_bg = Color32::from_rgb(36, 40, 59);
+        p.tab_active_bg = Color32::from_rgb(26, 27, 38);
+        p.tab_inactive_bg = Color32::from_rgb(22, 22, 30);
+        p.border = Color32::from_rgb(41, 46, 66);
+        p.hover_bg = Color32::from_rgb(41, 46, 66);
+        p.accent = Color32::from_rgb(122, 162, 247);
+        p.success = Color32::from_rgb(158, 206, 106);
+        p.warning = Color32::from_rgb(224, 175, 104);
+        p.error = Color32::from_rgb(247, 118, 142);
+        p.input_bg = Color32::from_rgb(36, 40, 59);
+        p
+    }
+
+    pub fn quiet_light() -> Self {
+        let mut p = Self::light_plus();
+        p.editor_bg = Color32::from_rgb(245, 245, 245);
+        p.editor_fg = Color32::from_rgb(51, 51, 51);
+        p.sidebar_bg = Color32::from_rgb(237, 237, 237);
+        p.title_bar_bg = Color32::from_rgb(230, 230, 230);
+        p.activity_bar_bg = Color32::from_rgb(237, 237, 237);
+        p.border = Color32::from_rgb(212, 212, 212);
+        p.accent = Color32::from_rgb(122, 62, 157);
+        p
     }
 
     pub fn monokai() -> Self {
@@ -484,12 +628,13 @@ mod tests {
     #[test]
     fn multiple_themes_available_and_distinct() {
         let all = ThemeKind::all();
-        assert!(all.len() >= 7);
-        assert!(!ThemePalette::for_kind(ThemeKind::LightPlus).is_dark);
+        assert!(all.len() >= 13);
         for &k in all {
-            if k != ThemeKind::LightPlus {
-                assert!(ThemePalette::for_kind(k).is_dark);
-            }
+            let is_light = matches!(
+                k,
+                ThemeKind::LightPlus | ThemeKind::GitHubLight | ThemeKind::QuietLight
+            );
+            assert_eq!(ThemePalette::for_kind(k).is_dark, !is_light);
             assert!(!k.label().is_empty());
             assert!(!k.short_name().is_empty());
         }

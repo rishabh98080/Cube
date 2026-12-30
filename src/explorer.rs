@@ -37,6 +37,7 @@ pub struct ProjectExplorer {
     pub last_status: Option<String>,
     dir_cache: HashMap<PathBuf, Vec<(PathBuf, String, bool)>>,
     pending_delete: Option<PathBuf>,
+    ctx_menu: Option<(PathBuf, String, bool, egui::Pos2)>,
 }
 
 impl Default for ProjectExplorer {
@@ -60,6 +61,7 @@ impl Default for ProjectExplorer {
             last_status: None,
             dir_cache: HashMap::new(),
             pending_delete: None,
+            ctx_menu: None,
         }
     }
 }
@@ -426,6 +428,148 @@ impl ProjectExplorer {
                 });
         }
 
+        // Top-level Explorer right-click context menu (outside ScrollArea so hovering NEVER hides it!)
+        if let Some((path, name, is_dir, pos)) = self.ctx_menu.clone() {
+            let can_run = !is_dir
+                && extensions
+                    .detect_for_path(Some(&path))
+                    .and_then(|e| e.run_command.as_ref())
+                    .is_some();
+            let mut close_menu = false;
+            let area_resp = egui::Area::new(egui::Id::new("explorer_row_context_menu"))
+                .order(egui::Order::Foreground)
+                .fixed_pos(pos)
+                .constrain(true)
+                .show(ui.ctx(), |ui| {
+                    egui::Frame::new()
+                        .fill(palette.sidebar_bg)
+                        .stroke(egui::Stroke::new(1.0, palette.border))
+                        .corner_radius(egui::CornerRadius::same(6))
+                        .inner_margin(egui::Margin::same(4))
+                        .shadow(egui::Shadow {
+                            offset: [0, 4],
+                            blur: 12,
+                            spread: 0,
+                            color: Color32::from_black_alpha(110),
+                        })
+                        .show(ui, |ui| {
+                            apply_menu_popup_visuals(ui, palette);
+                            ui.set_min_width(225.0);
+                            if is_dir {
+                                if icon_menu_item(ui, icon_pack, UiIcon::NewFile, "New File...", palette.editor_fg, palette.text_muted, palette) {
+                                    self.expanded_dirs.insert(path.clone());
+                                    self.new_item_parent = Some(path.clone());
+                                    self.new_item_is_dir = false;
+                                    self.new_item_name.clear();
+                                    self.new_item_just_opened = true;
+                                    close_menu = true;
+                                }
+                                if icon_menu_item(ui, icon_pack, UiIcon::NewFolder, "New Folder...", palette.editor_fg, palette.text_muted, palette) {
+                                    self.expanded_dirs.insert(path.clone());
+                                    self.new_item_parent = Some(path.clone());
+                                    self.new_item_is_dir = true;
+                                    self.new_item_name.clear();
+                                    self.new_item_just_opened = true;
+                                    close_menu = true;
+                                }
+                                ui.separator();
+                                if icon_menu_item(ui, icon_pack, UiIcon::Terminal, "Open in Integrated Terminal", palette.editor_fg, palette.text_muted, palette) {
+                                    action = Some(ExplorerAction::OpenInTerminal(path.clone()));
+                                    close_menu = true;
+                                }
+                                if icon_menu_item(ui, icon_pack, UiIcon::OpenFolder, "Reveal in File Manager", palette.editor_fg, palette.text_muted, palette) {
+                                    let _ = Command::new("xdg-open").arg(&path).spawn();
+                                    close_menu = true;
+                                }
+                            } else {
+                                if icon_menu_item(ui, icon_pack, UiIcon::NewFile, "Open", palette.editor_fg, palette.text_muted, palette) {
+                                    action = Some(ExplorerAction::OpenFile(path.clone()));
+                                    close_menu = true;
+                                }
+                                if can_run && icon_menu_item(ui, icon_pack, UiIcon::Play, "Run File (F5)", palette.editor_fg, palette.success, palette) {
+                                    action = Some(ExplorerAction::RunFile(path.clone()));
+                                    close_menu = true;
+                                }
+                                if icon_menu_item(ui, icon_pack, UiIcon::Terminal, "Open Containing Folder in Terminal", palette.editor_fg, palette.text_muted, palette) {
+                                    if let Some(parent) = path.parent() {
+                                        action = Some(ExplorerAction::OpenInTerminal(parent.to_path_buf()));
+                                    }
+                                    close_menu = true;
+                                }
+                                if icon_menu_item(ui, icon_pack, UiIcon::OpenFolder, "Reveal in File Manager", palette.editor_fg, palette.text_muted, palette) {
+                                    if let Some(parent) = path.parent() {
+                                        let _ = Command::new("xdg-open").arg(parent).spawn();
+                                    }
+                                    close_menu = true;
+                                }
+                                ui.separator();
+                                if icon_menu_item(ui, icon_pack, UiIcon::Copy, "Duplicate File", palette.editor_fg, palette.text_muted, palette) {
+                                    if let Some(parent) = path.parent() {
+                                        let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("copy");
+                                        let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
+                                        let dup_name = if ext.is_empty() {
+                                            format!("{}_copy", stem)
+                                        } else {
+                                            format!("{}_copy.{}", stem, ext)
+                                        };
+                                        let dest = parent.join(&dup_name);
+                                        self.last_status = match fs::copy(&path, &dest) {
+                                            Ok(_) => {
+                                                self.dir_cache.remove(parent);
+                                                Some(format!("Duplicated as {}", dup_name))
+                                            }
+                                            Err(e) => Some(format!("Duplicate failed: {}", e)),
+                                        };
+                                    }
+                                    close_menu = true;
+                                }
+                            }
+                            ui.separator();
+                            if icon_menu_item(ui, icon_pack, UiIcon::Copy, "Copy Path", palette.editor_fg, palette.text_muted, palette) {
+                                ui.ctx().copy_text(path.to_string_lossy().to_string());
+                                self.last_status = Some("Copied full path.".to_string());
+                                close_menu = true;
+                            }
+                            if icon_menu_item(ui, icon_pack, UiIcon::Copy, "Copy Relative Path", palette.editor_fg, palette.text_muted, palette) {
+                                let rel = path
+                                    .strip_prefix(&root)
+                                    .unwrap_or(&path)
+                                    .to_string_lossy()
+                                    .to_string();
+                                ui.ctx().copy_text(rel);
+                                self.last_status = Some("Copied relative path.".to_string());
+                                close_menu = true;
+                            }
+                            ui.separator();
+                            if icon_menu_item(ui, icon_pack, UiIcon::Rename, "Rename", palette.editor_fg, palette.text_muted, palette) {
+                                self.rename_target = Some(path.clone());
+                                self.rename_name = name.clone();
+                                self.rename_just_opened = true;
+                                close_menu = true;
+                            }
+                            if icon_menu_item(ui, icon_pack, UiIcon::Trash, "Delete", palette.error, palette.error, palette) {
+                                self.pending_delete = Some(path.clone());
+                                close_menu = true;
+                            }
+                        });
+                });
+            let esc = ui.ctx().input(|i| i.key_pressed(egui::Key::Escape));
+            let clicked_outside = ui.ctx().input(|i| {
+                if i.pointer.primary_clicked() {
+                    if let Some(p) = i.pointer.interact_pos() {
+                        !area_resp.response.rect.contains(p)
+                    } else {
+                        false
+                    }
+                } else {
+                    false
+                }
+            });
+            if close_menu || esc || clicked_outside {
+                self.ctx_menu = None;
+            }
+        }
+
         action
     }
 
@@ -692,113 +836,11 @@ impl ProjectExplorer {
                 }
             }
 
-            let can_run = !is_dir
-                && extensions
-                    .detect_for_path(Some(&path))
-                    .and_then(|e| e.run_command.as_ref())
-                    .is_some();
-
-            // Rich VS Code–style Right-Click Context Menu
-            resp.context_menu(|ui| {
-                apply_menu_popup_visuals(ui, palette);
-                if is_dir {
-                    if icon_menu_item(ui, icon_pack, UiIcon::NewFile, "New File...", palette.editor_fg, palette.text_muted, palette) {
-                        self.expanded_dirs.insert(path.clone());
-                        self.new_item_parent = Some(path.clone());
-                        self.new_item_is_dir = false;
-                        self.new_item_name.clear();
-                        self.new_item_just_opened = true;
-                        ui.close_menu();
-                    }
-                    if icon_menu_item(ui, icon_pack, UiIcon::NewFolder, "New Folder...", palette.editor_fg, palette.text_muted, palette) {
-                        self.expanded_dirs.insert(path.clone());
-                        self.new_item_parent = Some(path.clone());
-                        self.new_item_is_dir = true;
-                        self.new_item_name.clear();
-                        self.new_item_just_opened = true;
-                        ui.close_menu();
-                    }
-                    ui.separator();
-                    if icon_menu_item(ui, icon_pack, UiIcon::Terminal, "Open in Integrated Terminal", palette.editor_fg, palette.text_muted, palette) {
-                        *action = Some(ExplorerAction::OpenInTerminal(path.clone()));
-                        ui.close_menu();
-                    }
-                    if icon_menu_item(ui, icon_pack, UiIcon::OpenFolder, "Reveal in File Manager", palette.editor_fg, palette.text_muted, palette) {
-                        let _ = Command::new("xdg-open").arg(&path).spawn();
-                        ui.close_menu();
-                    }
-                } else {
-                    if icon_menu_item(ui, icon_pack, UiIcon::NewFile, "Open", palette.editor_fg, palette.text_muted, palette) {
-                        *action = Some(ExplorerAction::OpenFile(path.clone()));
-                        ui.close_menu();
-                    }
-                    if can_run && icon_menu_item(ui, icon_pack, UiIcon::Play, "Run File (F5)", palette.editor_fg, palette.success, palette) {
-                        *action = Some(ExplorerAction::RunFile(path.clone()));
-                        ui.close_menu();
-                    }
-                    if icon_menu_item(ui, icon_pack, UiIcon::Terminal, "Open Containing Folder in Terminal", palette.editor_fg, palette.text_muted, palette) {
-                        if let Some(parent) = path.parent() {
-                            *action = Some(ExplorerAction::OpenInTerminal(parent.to_path_buf()));
-                        }
-                        ui.close_menu();
-                    }
-                    if icon_menu_item(ui, icon_pack, UiIcon::OpenFolder, "Reveal in File Manager", palette.editor_fg, palette.text_muted, palette) {
-                        if let Some(parent) = path.parent() {
-                            let _ = Command::new("xdg-open").arg(parent).spawn();
-                        }
-                        ui.close_menu();
-                    }
-                    ui.separator();
-                    if icon_menu_item(ui, icon_pack, UiIcon::Copy, "Duplicate File", palette.editor_fg, palette.text_muted, palette) {
-                        if let Some(parent) = path.parent() {
-                            let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("copy");
-                            let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
-                            let dup_name = if ext.is_empty() {
-                                format!("{}_copy", stem)
-                            } else {
-                                format!("{}_copy.{}", stem, ext)
-                            };
-                            let dest = parent.join(&dup_name);
-                            self.last_status = match fs::copy(&path, &dest) {
-                                Ok(_) => {
-                                    self.dir_cache.remove(parent);
-                                    Some(format!("Duplicated as {}", dup_name))
-                                }
-                                Err(e) => Some(format!("Duplicate failed: {}", e)),
-                            };
-                        }
-                        ui.close_menu();
-                    }
+            if resp.secondary_clicked() {
+                if let Some(pos) = resp.interact_pointer_pos().or_else(|| ui.ctx().pointer_latest_pos()) {
+                    self.ctx_menu = Some((path.clone(), name.clone(), is_dir, pos));
                 }
-
-                ui.separator();
-                if icon_menu_item(ui, icon_pack, UiIcon::Copy, "Copy Path", palette.editor_fg, palette.text_muted, palette) {
-                    ui.ctx().copy_text(path.to_string_lossy().to_string());
-                    self.last_status = Some("Copied full path.".to_string());
-                    ui.close_menu();
-                }
-                if icon_menu_item(ui, icon_pack, UiIcon::Copy, "Copy Relative Path", palette.editor_fg, palette.text_muted, palette) {
-                    let rel = path
-                        .strip_prefix(root)
-                        .unwrap_or(&path)
-                        .to_string_lossy()
-                        .to_string();
-                    ui.ctx().copy_text(rel);
-                    self.last_status = Some("Copied relative path.".to_string());
-                    ui.close_menu();
-                }
-                ui.separator();
-                if icon_menu_item(ui, icon_pack, UiIcon::Rename, "Rename", palette.editor_fg, palette.text_muted, palette) {
-                    self.rename_target = Some(path.clone());
-                    self.rename_name = name.clone();
-                    self.rename_just_opened = true;
-                    ui.close_menu();
-                }
-                if icon_menu_item(ui, icon_pack, UiIcon::Trash, "Delete", palette.error, palette.error, palette) {
-                    self.pending_delete = Some(path.clone());
-                    ui.close_menu();
-                }
-            });
+            }
 
             if is_dir && (expanded || !filter_lower.is_empty()) {
                 self.render_dir_entries(

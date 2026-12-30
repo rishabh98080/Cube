@@ -11,7 +11,7 @@ use crate::highlighter::SyntaxHighlighter;
 use crate::icons::{
     activity_icon_button, apply_menu_popup_visuals, code_runner_button, draw_tree_icon_with_pack,
     icon_btn, icon_menu_item, load_embedded_logo_texture, paint_ui_icon, CustomIconPack,
-    IconThemeKind, UiIcon,
+    IconThemeKind, StartupSplash, UiIcon,
 };
 use crate::llm::{LlmAction, LlmPanel};
 use crate::runner::CodeRunner;
@@ -47,13 +47,19 @@ enum BottomTab {
     Output,
 }
 
-pub struct RustCodeApp {
+enum DialogResult {
+    OpenFile(PathBuf),
+    OpenFolder(PathBuf),
+    SaveAs(PathBuf),
+}
+
+pub struct CubeApp {
     settings: AppSettings,
     extensions: ExtensionRegistry,
     highlighter: SyntaxHighlighter,
     explorer: ProjectExplorer,
     runner: CodeRunner,
-    debugger: DapSession,
+    debugger: Option<DapSession>,
     terminal: IntegratedTerminal,
     llm: Option<LlmPanel>,
     browser: Option<WebPreviewPanel>,
@@ -119,15 +125,18 @@ pub struct RustCodeApp {
     new_llm_base_url: String,
     new_llm_model: String,
     logo_texture: Option<TextureHandle>,
+    splash: Option<StartupSplash>,
     icon_pack: CustomIconPack,
     first_frame: bool,
+    pending_dialog: Option<std::sync::mpsc::Receiver<DialogResult>>,
 }
 
-impl RustCodeApp {
+impl CubeApp {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
         configure_standard_fonts(&cc.egui_ctx);
         let settings = AppSettings::load();
         let logo_texture = load_embedded_logo_texture(&cc.egui_ctx);
+        let splash = StartupSplash::load(&cc.egui_ctx);
         let icon_pack = CustomIconPack::load_from_dir(&cc.egui_ctx, "icons");
         let extensions = ExtensionRegistry::load();
         let mut explorer = ProjectExplorer::default();
@@ -150,7 +159,7 @@ impl RustCodeApp {
             highlighter: SyntaxHighlighter::new(),
             explorer,
             runner: CodeRunner::default(),
-            debugger: DapSession::default(),
+            debugger: None,
             terminal: IntegratedTerminal::default(),
             tabs: Vec::new(),
             active_tab: 0,
@@ -199,19 +208,21 @@ impl RustCodeApp {
             new_llm_base_url: LlmProvider::Gemini.default_base_url().to_string(),
             new_llm_model: LlmProvider::Gemini.default_model().to_string(),
             logo_texture,
+            splash,
             icon_pack,
             first_frame: true,
+            pending_dialog: None,
         };
 
         // Open a friendly starter untitled tab if nothing is open
         app.new_untitled_tab();
         if let Some(tab) = app.tabs.first_mut() {
-            tab.content = "// Welcome to RustCode — a VS Code clone written in pure Rust!\n\
+            tab.content = "// Welcome to Cube — a VS Code clone written in pure Rust!\n\
 // Try opening a folder from the Explorer (Ctrl+Shift+O), or press ▶ to run a file.\n\
 // Shortcuts: Ctrl+Shift+P (Command Palette) | Ctrl+P (Quick Open) | Ctrl+` (Terminal)\n\
 //            Ctrl+Shift+L (LLM Assistant) | Ctrl+B (Sidebar) | F5 (Run Code)\n\n\
 fn main() {\n\
-    println!(\"Hello from RustCode!\");\n\
+    println!(\"Hello from Cube!\");\n\
 }\n"
             .to_string();
             tab.saved_content = tab.content.clone();
@@ -265,20 +276,29 @@ fn main() {\n\
     }
 
     fn open_file_dialog(&mut self) {
-        if let Some(path) = rfd::FileDialog::new().pick_file() {
-            self.open_file(path);
+        if self.pending_dialog.is_some() {
+            return;
         }
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.pending_dialog = Some(rx);
+        std::thread::spawn(move || {
+            if let Some(path) = rfd::FileDialog::new().pick_file() {
+                let _ = tx.send(DialogResult::OpenFile(path));
+            }
+        });
     }
 
     fn open_folder_dialog(&mut self) {
-        if let Some(dir) = rfd::FileDialog::new().pick_folder() {
-            self.settings.last_workspace = Some(dir.to_string_lossy().to_string());
-            self.explorer.set_root(dir.clone());
-            self.save_settings();
-            self.side_view = SideView::Explorer;
-            self.show_sidebar = true;
-            self.set_toast(format!("Opened folder {}", dir.display()));
+        if self.pending_dialog.is_some() {
+            return;
         }
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.pending_dialog = Some(rx);
+        std::thread::spawn(move || {
+            if let Some(dir) = rfd::FileDialog::new().pick_folder() {
+                let _ = tx.send(DialogResult::OpenFolder(dir));
+            }
+        });
     }
 
     fn save_active_tab(&mut self) {
@@ -303,17 +323,19 @@ fn main() {\n\
     }
 
     fn save_active_tab_as(&mut self) {
+        if self.pending_dialog.is_some() {
+            return;
+        }
         let Some(suggested) = self.tabs.get(self.active_tab).map(|t| t.title.clone()) else {
             return;
         };
-        if let Some(path) = rfd::FileDialog::new().set_file_name(&suggested).save_file() {
-            if let Some(tab) = self.tabs.get_mut(self.active_tab) {
-                match tab.save_as(path.clone()) {
-                    Ok(p) => self.set_toast(format!("Saved {}", p.display())),
-                    Err(e) => self.set_toast(e),
-                }
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.pending_dialog = Some(rx);
+        std::thread::spawn(move || {
+            if let Some(path) = rfd::FileDialog::new().set_file_name(&suggested).save_file() {
+                let _ = tx.send(DialogResult::SaveAs(path));
             }
-        }
+        });
     }
 
     fn close_tab(&mut self, idx: usize) {
@@ -478,17 +500,21 @@ fn main() {\n\
             .map(|t| t.breakpoints.iter().copied().collect())
             .unwrap_or_default();
 
-        // Use real VS Code DAP adapter (debugpy for Python, dlv for Go) when supported
+        // Lazy DAP: only allocate and spawn the adapter when Start Debugging is clicked!
         if DapSession::supports_dap_for_ext(&ext) {
-            match self.debugger.start_dap(&active_path, &ext, &bps, ctx.clone()) {
+            let mut session = DapSession::default();
+            match session.start_dap(&active_path, &ext, &bps, ctx.clone()) {
                 Ok(_) => {
+                    let name = session.adapter_name.clone();
+                    self.debugger = Some(session);
                     self.show_sidebar = true;
                     self.side_view = SideView::Debug;
-                    self.set_toast("Started VS Code DAP debug session.");
+                    self.set_toast(format!("Started lazy DAP session ({name})."));
                     return;
                 }
                 Err(e) => {
-                    self.set_toast(format!("DAP fallback: {}", e));
+                    self.debugger = None;
+                    self.set_toast(format!("DAP unavailable: {}", e));
                 }
             }
         }
@@ -1029,11 +1055,18 @@ fn main() {\n\
                             self.show_sidebar = true;
                             self.side_view = SideView::Extensions;
                         }
-                        // Drag window ONLY from remaining empty space between left menus & right buttons (never over buttons!)
+                        // Drag or double-click empty title bar gap to move or maximize/restore window
                         let empty_gap = ui.available_rect_before_wrap();
                         if empty_gap.width() > 8.0 {
-                            let drag_resp = ui.interact(empty_gap, egui::Id::new("top_bar_drag"), egui::Sense::drag());
-                            if drag_resp.drag_started() {
+                            let drag_resp = ui.interact(
+                                empty_gap,
+                                egui::Id::new("top_bar_drag"),
+                                egui::Sense::click_and_drag(),
+                            );
+                            if drag_resp.double_clicked() {
+                                let is_max = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
+                                ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(!is_max));
+                            } else if drag_resp.drag_started() {
                                 ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);
                             }
                         }
@@ -1320,13 +1353,16 @@ fn main() {\n\
                         (UiIcon::Stop, "q", "Stop / Quit Debugger (q)", palette.error),
                     ] {
                         if icon_btn(ui, &self.icon_pack, icon, tip, col, 15.0) {
-                            if self.debugger.is_active {
+                            if let Some(dbg) = self.debugger.as_mut() {
                                 match icon {
-                                    UiIcon::DebugContinue => self.debugger.continue_exec(),
-                                    UiIcon::DebugStepOver => self.debugger.step_over(),
-                                    UiIcon::DebugStepInto => self.debugger.step_into(),
-                                    UiIcon::DebugBacktrace => self.debugger.refresh_stack(),
-                                    UiIcon::Stop => self.debugger.stop(),
+                                    UiIcon::DebugContinue => dbg.continue_exec(),
+                                    UiIcon::DebugStepOver => dbg.step_over(),
+                                    UiIcon::DebugStepInto => dbg.step_into(),
+                                    UiIcon::DebugBacktrace => dbg.refresh_stack(),
+                                    UiIcon::Stop => {
+                                        dbg.stop();
+                                        self.debugger = None;
+                                    }
                                     _ => {}
                                 }
                             } else {
@@ -1339,18 +1375,18 @@ fn main() {\n\
                 });
             });
 
-        if self.debugger.is_active || !self.debugger.variables.is_empty() || !self.debugger.frames.is_empty() {
+        if let Some(dbg) = self.debugger.as_ref() {
             ui.add_space(10.0);
             ui.label(RichText::new("VARIABLES").size(10.5).strong().color(palette.text_muted));
             ui.separator();
-            if self.debugger.variables.is_empty() {
+            if dbg.variables.is_empty() {
                 ui.label(RichText::new("Paused variables appear here.").small().color(palette.text_muted));
             } else {
                 egui::ScrollArea::vertical()
                     .id_salt("dap_vars_scroll")
                     .max_height(130.0)
                     .show(ui, |ui| {
-                        for v in &self.debugger.variables {
+                        for v in &dbg.variables {
                             ui.horizontal(|ui| {
                                 ui.label(RichText::new(&v.name).small().strong().color(palette.accent));
                                 ui.label(RichText::new(format!("= {}", v.value)).small().monospace().color(palette.editor_fg));
@@ -1362,7 +1398,7 @@ fn main() {\n\
             ui.add_space(8.0);
             ui.label(RichText::new("CALL STACK").size(10.5).strong().color(palette.text_muted));
             ui.separator();
-            for f in &self.debugger.frames {
+            for f in &dbg.frames {
                 let txt = format!("{}  ({}:{})", f.name, f.source, f.line);
                 if ui.selectable_label(false, RichText::new(txt).small().monospace()).clicked() && f.line > 0 {
                     self.pending_jump_line = Some(f.line);
@@ -2282,6 +2318,7 @@ fn main() {\n\
                                                     ui.painter().rect_stroke(sw, CornerRadius::same(2), Stroke::new(1.2, tp.accent), egui::StrokeKind::Inside);
                                                     if ui.selectable_label(selected, k.label()).clicked() {
                                                         self.settings.theme = k;
+                                                        self.settings.icon_theme = k.recommended_icon_theme();
                                                         changed = true;
                                                     }
                                                 });
@@ -3299,7 +3336,7 @@ fn main() {\n\
                                     ui.add_space(6.0);
                                 }
                                 ui.vertical(|ui| {
-                                    ui.label(RichText::new("RustCode").size(28.0).strong().color(palette.text_bright));
+                                    ui.label(RichText::new("Cube").size(28.0).strong().color(palette.text_bright));
                                     ui.label(RichText::new("Fast, pure-Rust code editor").small().color(palette.text_muted));
                                 });
                             });
@@ -3603,7 +3640,7 @@ fn main() {\n\
                                     .show(ui);
 
                                 // Subtle VS Code active-line highlight (+ yellow paused DAP line highlight!)
-                                if let Some(paused_ln) = self.debugger.paused_line {
+                                if let Some(paused_ln) = self.debugger.as_ref().and_then(|d| d.paused_line) {
                                     let py = output.response.rect.top() + ((paused_ln.saturating_sub(1)) as f32) * row_h;
                                     let p_rect = egui::Rect::from_min_size(
                                         egui::Pos2::new(output.response.rect.left(), py),
@@ -3933,7 +3970,7 @@ fn main() {\n\
     fn render_overlays(&mut self, ctx: &egui::Context, palette: &ThemePalette) {
         // Command Palette
         if self.show_command_palette {
-            egui::Window::new("Command Palette")
+            let win_resp = egui::Window::new("Command Palette")
                 .title_bar(false)
                 .anchor(egui::Align2::CENTER_TOP, [0.0, 56.0])
                 .fixed_size([460.0, 310.0])
@@ -4028,11 +4065,20 @@ fn main() {\n\
                         }
                     }
                 });
+            if let Some(wr) = win_resp {
+                if ctx.input(|i| i.pointer.primary_clicked()) {
+                    if let Some(pos) = ctx.input(|i| i.pointer.interact_pos()) {
+                        if !wr.response.rect.contains(pos) {
+                            self.show_command_palette = false;
+                        }
+                    }
+                }
+            }
         }
 
         // Quick Open (Ctrl+P)
         if self.show_quick_open {
-            egui::Window::new("Quick Open")
+            let win_resp = egui::Window::new("Quick Open")
                 .title_bar(false)
                 .anchor(egui::Align2::CENTER_TOP, [0.0, 56.0])
                 .fixed_size([460.0, 310.0])
@@ -4080,11 +4126,20 @@ fn main() {\n\
                         self.open_file(p);
                     }
                 });
+            if let Some(wr) = win_resp {
+                if ctx.input(|i| i.pointer.primary_clicked()) {
+                    if let Some(pos) = ctx.input(|i| i.pointer.interact_pos()) {
+                        if !wr.response.rect.contains(pos) {
+                            self.show_quick_open = false;
+                        }
+                    }
+                }
+            }
         }
 
         // Go to Line (Ctrl+G)
         if self.show_goto_line {
-            egui::Window::new("Go to Line")
+            let win_resp = egui::Window::new("Go to Line")
                 .title_bar(false)
                 .anchor(egui::Align2::CENTER_TOP, [0.0, 56.0])
                 .fixed_size([320.0, 76.0])
@@ -4109,6 +4164,20 @@ fn main() {\n\
                         self.show_goto_line = false;
                     }
                 });
+            if let Some(wr) = win_resp {
+                if ctx.input(|i| i.pointer.primary_clicked()) {
+                    if let Some(pos) = ctx.input(|i| i.pointer.interact_pos()) {
+                        if !wr.response.rect.contains(pos) {
+                            self.show_goto_line = false;
+                        }
+                    }
+                }
+            }
+        }
+
+        // Floating Dynamic Island control pill for active lazy DAP sessions
+        if self.debugger.is_some() {
+            self.render_debug_dynamic_island(ctx, palette);
         }
 
         // Shortcuts reference modal
@@ -4149,13 +4218,184 @@ fn main() {\n\
                 });
         }
     }
+    fn render_debug_dynamic_island(&mut self, ctx: &egui::Context, palette: &ThemePalette) {
+        let Some(dbg) = self.debugger.as_ref() else {
+            return;
+        };
+        let adapter_name = dbg.adapter_name.clone();
+        let is_paused = dbg.is_paused;
+        let paused_line = dbg.paused_line;
+
+        let mut do_continue = false;
+        let mut do_over = false;
+        let mut do_into = false;
+        let mut do_out = false;
+        let mut do_restart = false;
+        let mut do_stop = false;
+
+        egui::Area::new(egui::Id::new("debug_dynamic_island"))
+            .anchor(egui::Align2::CENTER_TOP, egui::vec2(0.0, 44.0))
+            .order(egui::Order::Foreground)
+            .show(ctx, |ui| {
+                egui::Frame::new()
+                    .fill(egui::Color32::from_rgba_unmultiplied(18, 20, 24, 242))
+                    .stroke(Stroke::new(
+                        1.0,
+                        if is_paused { palette.warning } else { palette.accent },
+                    ))
+                    .corner_radius(CornerRadius::same(18))
+                    .inner_margin(egui::Margin::symmetric(12, 6))
+                    .shadow(egui::Shadow {
+                        offset: [0, 4],
+                        blur: 14,
+                        spread: 0,
+                        color: egui::Color32::from_black_alpha(120),
+                    })
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 8.0;
+                            let dot_color = if is_paused { palette.warning } else { palette.success };
+                            let (dr, _) = ui.allocate_exact_size(egui::vec2(8.0, 8.0), egui::Sense::hover());
+                            ui.painter().circle_filled(dr.center(), 4.0, dot_color);
+
+                            let status = match (is_paused, paused_line) {
+                                (true, Some(ln)) => format!("{adapter_name}  :{ln}"),
+                                (true, None) => format!("{adapter_name}  paused"),
+                                _ => adapter_name.clone(),
+                            };
+                            ui.label(RichText::new(status).size(11.5).strong().color(palette.text_bright));
+                            ui.separator();
+
+                            if icon_btn(ui, &self.icon_pack, UiIcon::DebugContinue, "Continue (F5)", palette.success, 13.5) {
+                                do_continue = true;
+                            }
+                            if icon_btn(ui, &self.icon_pack, UiIcon::DebugStepOver, "Step Over (F10)", palette.info, 13.5) {
+                                do_over = true;
+                            }
+                            if icon_btn(ui, &self.icon_pack, UiIcon::DebugStepInto, "Step Into (F11)", palette.info, 13.5) {
+                                do_into = true;
+                            }
+                            if ui
+                                .add(egui::Button::new(RichText::new("↑").size(13.0).color(palette.info)).frame(false))
+                                .on_hover_text("Step Out (Shift+F11)")
+                                .clicked()
+                            {
+                                do_out = true;
+                            }
+                            if icon_btn(ui, &self.icon_pack, UiIcon::Refresh, "Restart Debug", palette.text_bright, 12.5) {
+                                do_restart = true;
+                            }
+                            if icon_btn(ui, &self.icon_pack, UiIcon::Stop, "Stop & Unload Debugger", palette.error, 13.0) {
+                                do_stop = true;
+                            }
+                        });
+                    });
+            });
+
+        if do_stop {
+            if let Some(mut dbg) = self.debugger.take() {
+                dbg.stop();
+            }
+            self.set_toast("Debugger stopped and unloaded (0 MB).");
+        } else if do_restart {
+            if let Some(mut dbg) = self.debugger.take() {
+                dbg.stop();
+            }
+            self.start_debugging_active_file(ctx);
+        } else if let Some(dbg) = self.debugger.as_mut() {
+            if do_continue {
+                dbg.continue_exec();
+            } else if do_over {
+                dbg.step_over();
+            } else if do_into {
+                dbg.step_into();
+            } else if do_out {
+                dbg.step_out();
+            }
+        }
+    }
+
+    fn handle_window_edge_resize(&self, ctx: &egui::Context) {
+        let is_max = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
+        if is_max {
+            return;
+        }
+        let rect = ctx.screen_rect();
+        let edge = 6.0;
+        let Some(pos) = ctx.input(|i| i.pointer.hover_pos()) else {
+            return;
+        };
+        let near_l = (pos.x - rect.left()).abs() <= edge;
+        let near_r = (pos.x - rect.right()).abs() <= edge;
+        let near_t = (pos.y - rect.top()).abs() <= edge;
+        let near_b = (pos.y - rect.bottom()).abs() <= edge;
+        let dir = match (near_l, near_r, near_t, near_b) {
+            (true, false, true, false) => Some((egui::ResizeDirection::NorthWest, egui::CursorIcon::ResizeNorthWest)),
+            (false, true, true, false) => Some((egui::ResizeDirection::NorthEast, egui::CursorIcon::ResizeNorthEast)),
+            (true, false, false, true) => Some((egui::ResizeDirection::SouthWest, egui::CursorIcon::ResizeSouthWest)),
+            (false, true, false, true) => Some((egui::ResizeDirection::SouthEast, egui::CursorIcon::ResizeSouthEast)),
+            (true, false, false, false) => Some((egui::ResizeDirection::West, egui::CursorIcon::ResizeWest)),
+            (false, true, false, false) => Some((egui::ResizeDirection::East, egui::CursorIcon::ResizeEast)),
+            (false, false, true, false) => Some((egui::ResizeDirection::North, egui::CursorIcon::ResizeNorth)),
+            (false, false, false, true) => Some((egui::ResizeDirection::South, egui::CursorIcon::ResizeSouth)),
+            _ => None,
+        };
+        if let Some((resize_dir, cursor)) = dir {
+            ctx.set_cursor_icon(cursor);
+            if ctx.input(|i| i.pointer.primary_pressed()) {
+                ctx.send_viewport_cmd(egui::ViewportCommand::BeginResize(resize_dir));
+            }
+        }
+    }
 }
 
-impl eframe::App for RustCodeApp {
+impl eframe::App for CubeApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        // Poll background workers (only poll LLM & browser when enabled!)
+        // Poll non-blocking file/folder dialogs so GTK/Wayland never shows "Force Quit / Wait"
+        if let Some(rx) = &self.pending_dialog {
+            match rx.try_recv() {
+                Ok(DialogResult::OpenFile(path)) => {
+                    self.pending_dialog = None;
+                    self.open_file(path);
+                }
+                Ok(DialogResult::OpenFolder(dir)) => {
+                    self.pending_dialog = None;
+                    self.settings.last_workspace = Some(dir.to_string_lossy().to_string());
+                    self.explorer.set_root(dir.clone());
+                    self.save_settings();
+                    self.side_view = SideView::Explorer;
+                    self.show_sidebar = true;
+                    self.set_toast(format!("Opened folder {}", dir.display()));
+                }
+                Ok(DialogResult::SaveAs(path)) => {
+                    self.pending_dialog = None;
+                    if let Some(tab) = self.tabs.get_mut(self.active_tab) {
+                        match tab.save_as(path.clone()) {
+                            Ok(p) => self.set_toast(format!("Saved {}", p.display())),
+                            Err(e) => self.set_toast(e),
+                        }
+                    }
+                }
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    self.pending_dialog = None;
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => {
+                    ctx.request_repaint_after(std::time::Duration::from_millis(80));
+                }
+            }
+        }
+
+        // Native-style 8-direction window border resizing for frameless window
+        self.handle_window_edge_resize(ctx);
+
+        // Poll background workers (only poll debugger, LLM & browser when active/enabled!)
         self.runner.poll();
-        self.debugger.poll();
+        if let Some(dbg) = self.debugger.as_mut() {
+            dbg.poll();
+            if !dbg.is_active {
+                self.debugger = None;
+            }
+        }
         if let Some(browser) = self.browser.as_mut() {
             browser.poll();
         }
@@ -4218,5 +4458,12 @@ impl eframe::App for RustCodeApp {
         self.render_bottom_panel(ctx, &palette);
         self.render_central_editor(ctx, &palette);
         self.render_overlays(ctx, &palette);
+
+        // Animated startup splash (poster_loader.gif); dropped immediately when finished!
+        if let Some(splash) = self.splash.as_mut() {
+            if splash.show(ctx) {
+                self.splash = None;
+            }
+        }
     }
 }

@@ -1,6 +1,20 @@
-# RustCode
+<p align="center">
+  <img src="logo/app_logo.svg" width="96" height="96" alt="Cube Logo" />
+</p>
 
-A lightweight, fast desktop code editor inspired by Visual Studio Code, written in pure Rust using `eframe`/`egui`, `syntect`, `portable-pty`, `vt100`, `resvg`, `ureq`, `rfd`, and `zip`.
+<h1 align="center">Cube</h1>
+
+<p align="center">
+  A lightweight, fast desktop code editor inspired by Visual Studio Code, written in pure Rust.
+</p>
+
+<p align="center">
+  Built with <code>eframe</code>/<code>egui</code> · <code>syntect</code> · <code>portable-pty</code> · <code>vt100</code> · <code>resvg</code> · <code>wry</code> · <code>ureq</code> · <code>rfd</code> · <code>zip</code>
+</p>
+
+<p align="center">
+  <img src="logo/poster_loader.gif" width="640" alt="Cube Loader" />
+</p>
 
 ---
 
@@ -88,7 +102,7 @@ cargo run
 
 # Optimized release build (with stripping and single codegen unit)
 cargo build --release
-./target/release/rustcode
+./target/release/cube
 ```
 
 ### Run Tests
@@ -107,8 +121,8 @@ cargo test --release stress_typing_profile -- --ignored --nocapture
 ## Configuration
 
 Settings and custom extensions are persisted in your OS configuration directory:
-- `~/.config/rustcode/settings.json` — theme, icon theme, font sizes, zoom, tab size, word wrap, auto-save, terminal shell, LLM profiles/API keys, and optional panel toggles (`enable_llm_panel`, `enable_browser_panel`).
-- `~/.config/rustcode/extensions.json` — user-defined language extensions and custom run commands.
+- `~/.config/cube/settings.json` — theme, icon theme, font sizes, zoom, tab size, word wrap, auto-save, terminal shell, LLM profiles/API keys, and optional panel toggles (`enable_llm_panel`, `enable_browser_panel`).
+- `~/.config/cube/extensions.json` — user-defined language extensions and custom run commands.
 
 ---
 

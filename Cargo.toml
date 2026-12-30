@@ -1,8 +1,8 @@
 [package]
-name = "rustcode"
+name = "cube"
 version = "0.1.0"
 edition = "2021"
-description = "A VS Code clone built in pure Rust with syntax highlighting, integrated terminal, code runner, LLM side panel, themes, and language/VSIX extensions."
+description = "Cube — a lightweight desktop code editor built in pure Rust with syntax highlighting, integrated terminal, code runner, lazy DAP debugging, wry WebView, LLM side panel, themes, and extensions."
 
 [dependencies]
 eframe = "0.31"
@@ -16,8 +16,10 @@ portable-pty = "0.8"
 vt100 = "0.16"
 ureq = { version = "2", features = ["json"] }
 zip = { version = "2", default-features = false, features = ["deflate"] }
-image = { version = "0.25", default-features = false, features = ["png"] }
+image = { version = "0.25", default-features = false, features = ["png", "gif"] }
 resvg = "0.45"
+wry = "0.50"
+tao = "0.32"
 
 [profile.release]
 opt-level = 2

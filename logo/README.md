@@ -1,4 +1,4 @@
-# RustCode Software Logo Folder
+# Cube Software Logo Folder
 
 Replace the PNG files in this folder to change the software logo at **compile time**:
 

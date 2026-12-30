@@ -22,6 +22,7 @@ jobs:
           sudo apt-get install -y \
             pkg-config libgtk-3-dev libxcb-render0-dev libxcb-shape0-dev \
             libxcb-xfixes0-dev libxkbcommon-dev libssl-dev libwayland-dev \
+            libwebkit2gtk-4.1-dev libjavascriptcoregtk-4.1-dev libsoup-3.0-dev \
             rpm
 
       - name: Install Rust toolchain
@@ -37,10 +38,10 @@ jobs:
         run: |
           VERSION="${GITHUB_REF_NAME#v}"
           if [ "$VERSION" = "main" ] || [ -z "$VERSION" ]; then VERSION="0.1.0"; fi
-          PKG="rustcode-${VERSION}-x86_64-unknown-linux-gnu"
-          mkdir -p "dist/${PKG}"
-          cp target/release/rustcode "dist/${PKG}/"
-          cp -r icons "dist/${PKG}/"
+          PKG="cube-${VERSION}-x86_64-unknown-linux-gnu"
+          mkdir -p "dist/${PKG}/icons"
+          cp target/release/cube "dist/${PKG}/"
+          cp icons/icons/*.svg "dist/${PKG}/icons/"
           cp README.md "dist/${PKG}/"
           tar -C dist -czf "dist/${PKG}.tar.gz" "${PKG}"
           rm -rf "dist/${PKG}"
@@ -50,12 +51,13 @@ jobs:
           VERSION="${GITHUB_REF_NAME#v}"
           if [ "$VERSION" = "main" ] || [ -z "$VERSION" ]; then VERSION="0.1.0"; fi
           ROOT="dist/deb_root"
-          mkdir -p "${ROOT}/DEBIAN" "${ROOT}/usr/bin" "${ROOT}/usr/share/rustcode" "${ROOT}/usr/share/applications"
-          cp target/release/rustcode "${ROOT}/usr/bin/rustcode"
-          chmod 755 "${ROOT}/usr/bin/rustcode"
-          cp -r icons "${ROOT}/usr/share/rustcode/"
+          mkdir -p "${ROOT}/DEBIAN" "${ROOT}/usr/bin" "${ROOT}/usr/share/cube/icons" "${ROOT}/usr/share/applications" "${ROOT}/usr/share/pixmaps"
+          cp target/release/cube "${ROOT}/usr/bin/cube"
+          chmod 755 "${ROOT}/usr/bin/cube"
+          cp icons/icons/*.svg "${ROOT}/usr/share/cube/icons/"
+          if [ -f logo/app_logo.png ]; then cp logo/app_logo.png "${ROOT}/usr/share/pixmaps/cube.png"; fi
           cat > "${ROOT}/DEBIAN/control" <<EOF
-          Package: rustcode
+          Package: cube
           Version: ${VERSION}
           Section: devel
           Priority: optional
@@ -65,16 +67,17 @@ jobs:
            Inspired by Visual Studio Code with syntax highlighting, integrated PTY
            terminal, code runner, DAP debugging, optional LLM agent, and themes.
           EOF
-          cat > "${ROOT}/usr/share/applications/rustcode.desktop" <<EOF
+          cat > "${ROOT}/usr/share/applications/cube.desktop" <<EOF
           [Desktop Entry]
-          Name=RustCode
+          Name=Cube
           Comment=Lightweight code editor written in pure Rust
-          Exec=/usr/bin/rustcode %F
+          Exec=/usr/bin/cube %F
+          Icon=cube
           Terminal=false
           Type=Application
           Categories=Development;IDE;TextEditor;
           EOF
-          dpkg-deb --build "${ROOT}" "dist/rustcode_${VERSION}_amd64.deb"
+          dpkg-deb --build "${ROOT}" "dist/cube_${VERSION}_amd64.deb"
           rm -rf "${ROOT}"
 
       - name: Package .rpm
@@ -83,8 +86,8 @@ jobs:
           if [ "$VERSION" = "main" ] || [ -z "$VERSION" ]; then VERSION="0.1.0"; fi
           RPM_TOP="$(pwd)/dist/rpmbuild"
           mkdir -p "${RPM_TOP}"/{BUILD,RPMS,SOURCES,SPECS,SRPMS}
-          cat > "${RPM_TOP}/SPECS/rustcode.spec" <<EOF
-          Name:           rustcode
+          cat > "${RPM_TOP}/SPECS/cube.spec" <<EOF
+          Name:           cube
           Version:        ${VERSION}
           Release:        1
           Summary:        Lightweight desktop code editor written in pure Rust
@@ -95,25 +98,28 @@ jobs:
           in pure Rust with syntax highlighting, integrated PTY terminal, code runner,
           DAP debugging, optional LLM agent, and lightweight browser preview.
           %install
-          mkdir -p %{buildroot}/usr/bin %{buildroot}/usr/share/rustcode %{buildroot}/usr/share/applications
-          cp $(pwd)/target/release/rustcode %{buildroot}/usr/bin/rustcode
-          chmod 755 %{buildroot}/usr/bin/rustcode
-          cp -r $(pwd)/icons %{buildroot}/usr/share/rustcode/
-          cat > %{buildroot}/usr/share/applications/rustcode.desktop <<DESKTOP
+          mkdir -p %{buildroot}/usr/bin %{buildroot}/usr/share/cube/icons %{buildroot}/usr/share/applications %{buildroot}/usr/share/pixmaps
+          cp $(pwd)/target/release/cube %{buildroot}/usr/bin/cube
+          chmod 755 %{buildroot}/usr/bin/cube
+          cp $(pwd)/icons/icons/*.svg %{buildroot}/usr/share/cube/icons/
+          cp $(pwd)/logo/app_logo.png %{buildroot}/usr/share/pixmaps/cube.png
+          cat > %{buildroot}/usr/share/applications/cube.desktop <<DESKTOP
           [Desktop Entry]
-          Name=RustCode
+          Name=Cube
           Comment=Lightweight code editor written in pure Rust
-          Exec=/usr/bin/rustcode %F
+          Exec=/usr/bin/cube %F
+          Icon=cube
           Terminal=false
           Type=Application
           Categories=Development;IDE;TextEditor;
           DESKTOP
           %files
-          /usr/bin/rustcode
-          /usr/share/rustcode/icons
-          /usr/share/applications/rustcode.desktop
+          /usr/bin/cube
+          /usr/share/cube/icons
+          /usr/share/pixmaps/cube.png
+          /usr/share/applications/cube.desktop
           EOF
-          rpmbuild --define "_topdir ${RPM_TOP}" -bb "${RPM_TOP}/SPECS/rustcode.spec"
+          rpmbuild --define "_topdir ${RPM_TOP}" -bb "${RPM_TOP}/SPECS/cube.spec"
           find "${RPM_TOP}/RPMS" -name '*.rpm' -exec cp {} dist/ \;
           rm -rf "${RPM_TOP}"
 
@@ -146,11 +152,11 @@ jobs:
         run: |
           VERSION="${GITHUB_REF_NAME#v}"
           if [ "$VERSION" = "main" ] || [ -z "$VERSION" ]; then VERSION="0.1.0"; fi
-          PKG="rustcode-${VERSION}-x86_64-pc-windows-msvc"
-          mkdir -p "dist/${PKG}"
-          cp target/release/rustcode.exe "dist/rustcode-${VERSION}-x86_64-pc-windows-msvc.exe"
-          cp target/release/rustcode.exe "dist/${PKG}/rustcode.exe"
-          cp -r icons "dist/${PKG}/"
+          PKG="cube-${VERSION}-x86_64-pc-windows-msvc"
+          mkdir -p "dist/${PKG}/icons"
+          cp target/release/cube.exe "dist/cube-${VERSION}-x86_64-pc-windows-msvc.exe"
+          cp target/release/cube.exe "dist/${PKG}/cube.exe"
+          cp icons/icons/*.svg "dist/${PKG}/icons/"
           cp README.md "dist/${PKG}/"
           powershell -Command "Compress-Archive -Path 'dist/${PKG}' -DestinationPath 'dist/${PKG}.zip' -Force"
           rm -rf "dist/${PKG}"
@@ -191,10 +197,10 @@ jobs:
         run: |
           VERSION="${GITHUB_REF_NAME#v}"
           if [ "$VERSION" = "main" ] || [ -z "$VERSION" ]; then VERSION="0.1.0"; fi
-          PKG="rustcode-${VERSION}-${{ matrix.target }}"
-          mkdir -p "dist/${PKG}"
-          cp "target/${{ matrix.target }}/release/rustcode" "dist/${PKG}/"
-          cp -r icons "dist/${PKG}/"
+          PKG="cube-${VERSION}-${{ matrix.target }}"
+          mkdir -p "dist/${PKG}/icons"
+          cp "target/${{ matrix.target }}/release/cube" "dist/${PKG}/"
+          cp icons/icons/*.svg "dist/${PKG}/icons/"
           cp README.md "dist/${PKG}/"
           tar -C dist -czf "dist/${PKG}.tar.gz" "${PKG}"
           rm -rf "dist/${PKG}"

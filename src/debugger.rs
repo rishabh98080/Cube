@@ -35,6 +35,7 @@ pub enum DapEvent {
 }
 
 pub struct DapSession {
+    pub adapter_name: String,
     pub is_active: bool,
     pub is_paused: bool,
     pub paused_line: Option<usize>,
@@ -51,6 +52,7 @@ pub struct DapSession {
 impl Default for DapSession {
     fn default() -> Self {
         Self {
+            adapter_name: String::new(),
             is_active: false,
             is_paused: false,
             paused_line: None,
@@ -111,7 +113,89 @@ fn command_exists(bin: &str) -> bool {
 
 impl DapSession {
     pub fn supports_dap_for_ext(ext: &str) -> bool {
-        matches!(ext, "py" | "pyw" | "go" | "rs" | "c" | "cpp" | "cc")
+        matches!(
+            ext,
+            "py" | "pyw"
+                | "go"
+                | "rs"
+                | "c"
+                | "cpp"
+                | "cc"
+                | "js"
+                | "jsx"
+                | "mjs"
+                | "cjs"
+                | "ts"
+                | "tsx"
+                | "cs"
+                | "java"
+        )
+    }
+
+    /// Returns the human-readable lazy DAP engine name for a file extension (no process spawned).
+    #[allow(dead_code)]
+    pub fn adapter_label_for_ext(ext: &str) -> Option<&'static str> {
+        match ext {
+            "rs" | "c" | "cpp" | "cc" => Some("lldb-dap"),
+            "go" => Some("dlv-dap"),
+            "py" | "pyw" => Some("debugpy"),
+            "js" | "jsx" | "mjs" | "cjs" | "ts" | "tsx" => Some("js-debug"),
+            "cs" => Some("netcoredbg"),
+            "java" => Some("java-debug"),
+            _ => None,
+        }
+    }
+
+    fn resolve_adapter(ext: &str) -> Result<(&'static str, &'static str, Vec<&'static str>), String> {
+        match ext {
+            "py" | "pyw" => Ok(("debugpy", "python3", vec!["-m", "debugpy.adapter"])),
+            "go" => {
+                if command_exists("dlv-dap") {
+                    Ok(("dlv-dap", "dlv-dap", vec![]))
+                } else if command_exists("dlv") {
+                    Ok(("dlv-dap", "dlv", vec!["dap"]))
+                } else {
+                    Err("Go debugger not found (install delve / dlv).".to_string())
+                }
+            }
+            "rs" | "c" | "cpp" | "cc" => {
+                if command_exists("lldb-dap") {
+                    Ok(("lldb-dap", "lldb-dap", vec![]))
+                } else if command_exists("codelldb") {
+                    Ok(("codelldb", "codelldb", vec![]))
+                } else if command_exists("gdb") {
+                    Ok(("gdb-dap", "gdb", vec!["-i", "dap"]))
+                } else {
+                    Err("Native DAP adapter not found (install lldb-dap, codelldb, or gdb 14+).".to_string())
+                }
+            }
+            "js" | "jsx" | "mjs" | "cjs" | "ts" | "tsx" => {
+                if command_exists("js-debug-adapter") {
+                    Ok(("js-debug", "js-debug-adapter", vec![]))
+                } else if command_exists("vscode-js-debug") {
+                    Ok(("js-debug", "vscode-js-debug", vec![]))
+                } else {
+                    Err("JS/TS debugger not found (install js-debug-adapter).".to_string())
+                }
+            }
+            "cs" => {
+                if command_exists("netcoredbg") {
+                    Ok(("netcoredbg", "netcoredbg", vec!["--interpreter=vscode"]))
+                } else {
+                    Err("C# debugger not found (install netcoredbg).".to_string())
+                }
+            }
+            "java" => {
+                if command_exists("java-debug-adapter") {
+                    Ok(("java-debug", "java-debug-adapter", vec![]))
+                } else if command_exists("vscode-java-debug") {
+                    Ok(("java-debug", "vscode-java-debug", vec![]))
+                } else {
+                    Err("Java debugger not found (install java-debug-adapter).".to_string())
+                }
+            }
+            _ => Err("No DAP adapter configured for this file extension.".to_string()),
+        }
     }
 
     pub fn start_dap(
@@ -123,22 +207,8 @@ impl DapSession {
     ) -> Result<(), String> {
         self.stop();
 
-        let (cmd_bin, args): (&str, Vec<&str>) = match ext {
-            "py" | "pyw" => ("python3", vec!["-m", "debugpy.adapter"]),
-            "go" => ("dlv", vec!["dap"]),
-            "rs" | "c" | "cpp" | "cc" => {
-                if command_exists("codelldb") {
-                    ("codelldb", vec![])
-                } else if command_exists("lldb-dap") {
-                    ("lldb-dap", vec![])
-                } else if command_exists("gdb") {
-                    ("gdb", vec!["-i", "dap"])
-                } else {
-                    return Err("No native DAP adapter found (install lldb-dap, codelldb, or gdb 14+).".to_string());
-                }
-            }
-            _ => return Err("No DAP adapter configured for this file extension.".to_string()),
-        };
+        let (label, cmd_bin, args) = Self::resolve_adapter(ext)?;
+        self.adapter_name = label.to_string();
 
         let mut cmd = Command::new(cmd_bin);
         cmd.args(&args)
@@ -212,6 +282,33 @@ impl DapSession {
                                     .to_string();
                                 json!({
                                     "program": bin_path,
+                                    "stopOnEntry": bps.is_empty(),
+                                })
+                            } else if matches!(ext_owned.as_str(), "js" | "jsx" | "mjs" | "cjs" | "ts" | "tsx") {
+                                json!({
+                                    "type": "pwa-node",
+                                    "request": "launch",
+                                    "program": prog_str,
+                                    "console": "internalConsole",
+                                    "stopOnEntry": bps.is_empty(),
+                                })
+                            } else if ext_owned == "cs" {
+                                let dll_path = Path::new(&prog_str)
+                                    .with_extension("dll")
+                                    .to_string_lossy()
+                                    .to_string();
+                                json!({
+                                    "program": dll_path,
+                                    "stopAtEntry": bps.is_empty(),
+                                })
+                            } else if ext_owned == "java" {
+                                let main_class = Path::new(&prog_str)
+                                    .file_stem()
+                                    .and_then(|s| s.to_str())
+                                    .unwrap_or("Main")
+                                    .to_string();
+                                json!({
+                                    "mainClass": main_class,
                                     "stopOnEntry": bps.is_empty(),
                                 })
                             } else {
@@ -394,8 +491,8 @@ impl DapSession {
         self.send_request(
             "initialize",
             json!({
-                "clientID": "rustcode",
-                "clientName": "RustCode",
+                "clientID": "cube",
+                "clientName": "Cube",
                 "adapterID": ext,
                 "linesStartAt1": true,
                 "columnsStartAt1": true,
@@ -439,6 +536,12 @@ impl DapSession {
         let tid = self.paused_thread_id;
         self.is_paused = false;
         self.send_request("stepIn", json!({ "threadId": tid }));
+    }
+
+    pub fn step_out(&mut self) {
+        let tid = self.paused_thread_id;
+        self.is_paused = false;
+        self.send_request("stepOut", json!({ "threadId": tid }));
     }
 
     pub fn refresh_stack(&mut self) {
@@ -517,5 +620,17 @@ mod tests {
         let decoded = read_dap_frame(&mut cur).expect("should decode DAP frame");
         assert_eq!(decoded["command"], "initialize");
         assert_eq!(decoded["seq"], 1);
+    }
+
+    #[test]
+    fn test_lazy_adapter_labels_cover_all_six_engines() {
+        assert_eq!(DapSession::adapter_label_for_ext("rs"), Some("lldb-dap"));
+        assert_eq!(DapSession::adapter_label_for_ext("go"), Some("dlv-dap"));
+        assert_eq!(DapSession::adapter_label_for_ext("py"), Some("debugpy"));
+        assert_eq!(DapSession::adapter_label_for_ext("js"), Some("js-debug"));
+        assert_eq!(DapSession::adapter_label_for_ext("ts"), Some("js-debug"));
+        assert_eq!(DapSession::adapter_label_for_ext("cs"), Some("netcoredbg"));
+        assert_eq!(DapSession::adapter_label_for_ext("java"), Some("java-debug"));
+        assert_eq!(DapSession::adapter_label_for_ext("txt"), None);
     }
 }

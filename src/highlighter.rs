@@ -154,6 +154,20 @@ impl SyntaxHighlighter {
             .ps
             .find_syntax_by_name(syntax_name)
             .or_else(|| extension.and_then(|ext| self.ps.find_syntax_by_extension(ext)))
+            .or_else(|| {
+                extension.and_then(|ext| {
+                    let mapped = match ext.to_ascii_lowercase().as_str() {
+                        "ts" | "tsx" | "jsx" | "mjs" | "cjs" => "js",
+                        "toml" | "ini" | "cfg" | "conf" => "yaml",
+                        "cc" | "cxx" | "hpp" | "hxx" => "cpp",
+                        "cs" => "java",
+                        "sh" | "zsh" | "bash" => "sh",
+                        "pyw" => "py",
+                        _ => return None,
+                    };
+                    self.ps.find_syntax_by_extension(mapped)
+                })
+            })
             .or_else(|| self.ps.find_syntax_by_first_line(text))
             .unwrap_or_else(|| self.ps.find_syntax_plain_text());
 
@@ -362,7 +376,7 @@ fn rule(scope: &str, fg: Color, font_style: Option<FontStyle>) -> ThemeItem {
 fn build_vscode_dark_plus_theme() -> Theme {
     Theme {
         name: Some("VS Code Dark+".to_string()),
-        author: Some("RustCode".to_string()),
+        author: Some("Cube".to_string()),
         settings: ThemeSettings {
             foreground: Some(c(204, 204, 204)), // #CCCCCC
             background: Some(c(31, 31, 31)),    // #1F1F1F
@@ -410,7 +424,7 @@ fn build_vscode_dark_plus_theme() -> Theme {
 fn build_vscode_light_plus_theme() -> Theme {
     Theme {
         name: Some("VS Code Light+".to_string()),
-        author: Some("RustCode".to_string()),
+        author: Some("Cube".to_string()),
         settings: ThemeSettings {
             foreground: Some(c(36, 41, 47)),
             background: Some(c(255, 255, 255)),

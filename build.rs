@@ -54,9 +54,17 @@ fn main() {
         None => "&[]".to_string(),
     };
 
+    let poster_gif = logo_dir.join("poster_loader.gif");
+    let poster_bytes_expr = if poster_gif.is_file() {
+        let abs = Path::new(&manifest_dir).join(&poster_gif);
+        format!("include_bytes!(r#\"{}\"#)", abs.display())
+    } else {
+        "&[]".to_string()
+    };
+
     let generated = format!(
-        "const EMBEDDED_APP_LOGO: &[u8] = {};\nconst EMBEDDED_APP_ICON: &[u8] = {};\n",
-        logo_bytes_expr, icon_bytes_expr
+        "const EMBEDDED_APP_LOGO: &[u8] = {};\nconst EMBEDDED_APP_ICON: &[u8] = {};\nconst EMBEDDED_POSTER_GIF: &[u8] = {};\n",
+        logo_bytes_expr, icon_bytes_expr, poster_bytes_expr
     );
     fs::write(Path::new(&out_dir).join("embedded_logo.rs"), generated)
         .expect("Failed to write embedded_logo.rs");

@@ -179,7 +179,7 @@ impl Default for AppSettings {
             llm_api_key: String::new(),
             llm_base_url: LlmProvider::OpenAi.default_base_url().to_string(),
             llm_model: LlmProvider::OpenAi.default_model().to_string(),
-            llm_system_prompt: "You are an expert coding assistant integrated inside RustCode (a VS Code clone). Give concise, accurate answers and clean code blocks.".to_string(),
+            llm_system_prompt: "You are an expert coding assistant integrated inside Cube (a VS Code clone). Give concise, accurate answers and clean code blocks.".to_string(),
             llm_max_tokens: 4096,
             llm_temperature: 0.2,
             llm_profiles: LlmProfile::default_profiles(),
@@ -191,10 +191,10 @@ impl Default for AppSettings {
 
 impl AppSettings {
     pub fn config_dir() -> PathBuf {
-        if let Some(dirs) = ProjectDirs::from("com", "rustcode", "RustCode") {
+        if let Some(dirs) = ProjectDirs::from("com", "cube", "Cube") {
             dirs.config_dir().to_path_buf()
         } else {
-            PathBuf::from(".rustcode")
+            PathBuf::from(".cube")
         }
     }
 

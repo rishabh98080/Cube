@@ -102,7 +102,7 @@ impl Default for LlmPanel {
         Self {
             messages: vec![ChatMessage::plain(
                 "assistant",
-                "Hi! I'm your RustCode Agent. In Agent mode I can explore your workspace, read & edit files, and run builds or tests to verify changes. Configure your API key in Settings (Ctrl+,).",
+                "Hi! I'm your Cube Agent. In Agent mode I can explore your workspace, read & edit files, and run builds or tests to verify changes. Configure your API key in Settings (Ctrl+,).",
             )],
             prompt_input: String::new(),
             attach_active_file: true,
@@ -848,7 +848,7 @@ fn extract_code_or_all(text: &str) -> String {
 fn agent_system_prompt(user_sys: &str) -> String {
     format!(
         "{}\n\n\
-You are an autonomous coding agent inside the RustCode IDE.\n\
+You are an autonomous coding agent inside the Cube IDE.\n\
 You have workspace tools: `list_dir`, `search_files`, `read_file`, `edit_file`, `write_file`, and `run_command`.\n\
 Rules:\n\
 1. Inspect files (`list_dir`, `search_files`, `read_file`) before editing.\n\
@@ -2093,14 +2093,14 @@ mod tests {
 
     #[test]
     fn workspace_path_prevents_escape() {
-        let root = Path::new("/tmp/rustcode_test_ws");
+        let root = Path::new("/tmp/cube_test_ws");
         assert!(resolve_workspace_path(Some(root), "src/main.rs").is_ok());
         assert!(resolve_workspace_path(Some(root), "../etc/passwd").is_err());
     }
 
     #[test]
     fn tool_write_read_edit_and_search_roundtrip() {
-        let dir = std::env::temp_dir().join("rustcode_agent_tool_test");
+        let dir = std::env::temp_dir().join("cube_agent_tool_test");
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
 
