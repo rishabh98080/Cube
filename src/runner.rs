@@ -1,4 +1,5 @@
 use std::io::{BufRead, BufReader, Read};
+#[cfg(unix)]
 use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -70,15 +71,22 @@ impl CodeRunner {
         self.events = Events::default();
         self.output_log.push_str(&format!("[Running] {command}\n"));
 
-        let mut cmd = Command::new("bash");
-        cmd.arg("-lc")
-            .arg(&command)
-            .env("PYTHONUNBUFFERED", "1")
+        #[cfg(unix)]
+        let mut cmd = {
+            let mut c = Command::new("bash");
+            c.arg("-lc").arg(&command).process_group(0);
+            c
+        };
+        #[cfg(windows)]
+        let mut cmd = {
+            let mut c = Command::new("cmd");
+            c.args(["/C", &command]);
+            c
+        };
+        cmd.env("PYTHONUNBUFFERED", "1")
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            // Its own group, so Stop also kills compilers and programs bash started
-            .process_group(0);
+            .stderr(Stdio::piped());
         if let Some(dir) = cwd {
             cmd.current_dir(dir);
         }
@@ -156,8 +164,13 @@ impl CodeRunner {
         let Some(group) = self.group.take() else {
             return;
         };
+        #[cfg(unix)]
         let _ = Command::new("kill")
             .args(["-s", "KILL", "--", &format!("-{group}")])
+            .status();
+        #[cfg(windows)]
+        let _ = Command::new("taskkill")
+            .args(["/T", "/F", "/PID", &group.to_string()])
             .status();
         self.events = Events::default();
         self.is_running = false;
