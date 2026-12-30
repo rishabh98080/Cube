@@ -17,6 +17,7 @@ pub struct StackFrameInfo {
 pub struct VariableInfo {
     pub name: String,
     pub value: String,
+    #[allow(dead_code)]
     pub var_type: String,
 }
 
@@ -98,9 +99,19 @@ pub fn read_dap_frame<R: BufRead>(reader: &mut R) -> Option<Value> {
     serde_json::from_slice(&buf).ok()
 }
 
+fn command_exists(bin: &str) -> bool {
+    Command::new("which")
+        .arg(bin)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false)
+}
+
 impl DapSession {
     pub fn supports_dap_for_ext(ext: &str) -> bool {
-        matches!(ext, "py" | "pyw" | "go")
+        matches!(ext, "py" | "pyw" | "go" | "rs" | "c" | "cpp" | "cc")
     }
 
     pub fn start_dap(
@@ -115,6 +126,17 @@ impl DapSession {
         let (cmd_bin, args): (&str, Vec<&str>) = match ext {
             "py" | "pyw" => ("python3", vec!["-m", "debugpy.adapter"]),
             "go" => ("dlv", vec!["dap"]),
+            "rs" | "c" | "cpp" | "cc" => {
+                if command_exists("codelldb") {
+                    ("codelldb", vec![])
+                } else if command_exists("lldb-dap") {
+                    ("lldb-dap", vec![])
+                } else if command_exists("gdb") {
+                    ("gdb", vec!["-i", "dap"])
+                } else {
+                    return Err("No native DAP adapter found (install lldb-dap, codelldb, or gdb 14+).".to_string());
+                }
+            }
             _ => return Err("No DAP adapter configured for this file extension.".to_string()),
         };
 
@@ -183,6 +205,15 @@ impl DapSession {
                             seq += 1;
                             let launch_args = if ext_owned == "go" {
                                 json!({ "mode": "debug", "program": prog_str })
+                            } else if matches!(ext_owned.as_str(), "rs" | "c" | "cpp" | "cc") {
+                                let bin_path = Path::new(&prog_str)
+                                    .with_extension("")
+                                    .to_string_lossy()
+                                    .to_string();
+                                json!({
+                                    "program": bin_path,
+                                    "stopOnEntry": bps.is_empty(),
+                                })
                             } else {
                                 json!({
                                     "program": prog_str,

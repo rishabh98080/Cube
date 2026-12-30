@@ -22,11 +22,14 @@ pub struct ProjectExplorer {
     pub expanded_dirs: HashSet<PathBuf>,
     pub filter: String,
     pub show_filter_box: bool,
+    filter_just_opened: bool,
     pub new_item_parent: Option<PathBuf>,
     pub new_item_is_dir: bool,
     pub new_item_name: String,
+    new_item_just_opened: bool,
     pub rename_target: Option<PathBuf>,
     pub rename_name: String,
+    rename_just_opened: bool,
     // Search-in-files
     pub search_query: String,
     pub search_case_sensitive: bool,
@@ -43,11 +46,14 @@ impl Default for ProjectExplorer {
             expanded_dirs: HashSet::new(),
             filter: String::new(),
             show_filter_box: false,
+            filter_just_opened: false,
             new_item_parent: None,
             new_item_is_dir: false,
             new_item_name: String::new(),
+            new_item_just_opened: false,
             rename_target: None,
             rename_name: String::new(),
+            rename_just_opened: false,
             search_query: String::new(),
             search_case_sensitive: false,
             search_results: Vec::new(),
@@ -105,7 +111,7 @@ impl ProjectExplorer {
             _ => a.1.to_lowercase().cmp(&b.1.to_lowercase()),
         });
 
-        if self.dir_cache.len() > 256 {
+        if self.dir_cache.len() > 128 {
             self.dir_cache.clear();
         }
         self.dir_cache.insert(dir.to_path_buf(), entries.clone());
@@ -169,30 +175,42 @@ impl ProjectExplorer {
         ui.horizontal(|ui| {
             ui.label(RichText::new("EXPLORER").size(11.0).color(palette.text_bright));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let popup_id = ui.make_persistent_id("explorer_more_actions_popup");
                 let (mr, mresp) = ui.allocate_exact_size(egui::vec2(22.0, 20.0), egui::Sense::click());
                 if mresp.hovered() {
                     ui.painter().rect_filled(mr, egui::CornerRadius::same(3), palette.hover_bg);
                 }
                 paint_ui_icon(ui.painter(), mr.center(), UiIcon::MoreDots, 7.0, palette.text_muted);
-                mresp.on_hover_text("More Actions").context_menu(|ui| {
-                    apply_menu_popup_visuals(ui, palette);
-                    if icon_menu_item(ui, icon_pack, UiIcon::OpenFolder, "Open Folder... (Ctrl+Shift+O)", palette.editor_fg, palette.text_muted, palette) {
-                        action = Some(ExplorerAction::OpenFolderDialog);
-                        ui.close_menu();
-                    }
-                    if icon_menu_item(ui, icon_pack, UiIcon::Refresh, "Refresh Explorer", palette.editor_fg, palette.text_muted, palette) {
-                        self.invalidate_cache();
-                        self.last_status = Some("Refreshed.".to_string());
-                        ui.close_menu();
-                    }
-                    if let Some(root) = self.root.clone() {
-                        if icon_menu_item(ui, icon_pack, UiIcon::CollapseAll, "Collapse All Folders", palette.editor_fg, palette.text_muted, palette) {
-                            self.expanded_dirs.clear();
-                            self.expanded_dirs.insert(root);
-                            ui.close_menu();
+                if mresp.clicked() {
+                    ui.memory_mut(|m| m.toggle_popup(popup_id));
+                }
+                let mresp = mresp.on_hover_text("More Actions");
+                egui::popup_below_widget(
+                    ui,
+                    popup_id,
+                    &mresp,
+                    egui::PopupCloseBehavior::CloseOnClick,
+                    |ui| {
+                        apply_menu_popup_visuals(ui, palette);
+                        ui.set_min_width(210.0);
+                        if icon_menu_item(ui, icon_pack, UiIcon::OpenFolder, "Open Folder... (Ctrl+Shift+O)", palette.editor_fg, palette.text_muted, palette) {
+                            action = Some(ExplorerAction::OpenFolderDialog);
+                            ui.memory_mut(|m| m.close_popup());
                         }
-                    }
-                });
+                        if icon_menu_item(ui, icon_pack, UiIcon::Refresh, "Refresh Explorer", palette.editor_fg, palette.text_muted, palette) {
+                            self.invalidate_cache();
+                            self.last_status = Some("Refreshed.".to_string());
+                            ui.memory_mut(|m| m.close_popup());
+                        }
+                        if let Some(root) = self.root.clone() {
+                            if icon_menu_item(ui, icon_pack, UiIcon::CollapseAll, "Collapse All Folders", palette.editor_fg, palette.text_muted, palette) {
+                                self.expanded_dirs.clear();
+                                self.expanded_dirs.insert(root);
+                                ui.memory_mut(|m| m.close_popup());
+                            }
+                        }
+                    },
+                );
                 let filter_color = if self.show_filter_box || !self.filter.is_empty() {
                     palette.accent
                 } else {
@@ -200,7 +218,9 @@ impl ProjectExplorer {
                 };
                 if icon_btn(ui, icon_pack, UiIcon::Filter, "Filter files", filter_color, 13.0) {
                     self.show_filter_box = !self.show_filter_box;
-                    if !self.show_filter_box {
+                    if self.show_filter_box {
+                        self.filter_just_opened = true;
+                    } else {
                         self.filter.clear();
                     }
                 }
@@ -231,134 +251,46 @@ impl ProjectExplorer {
             return action;
         };
 
-        // Expandable rectangular Filter input box (clamped width so clicking Filter NEVER widens the sidebar!)
+        // Expandable rectangular Filter input box (fixed exact rect so sidebar can NEVER expand!)
         if self.show_filter_box || !self.filter.is_empty() {
-            let max_box_w = (ui.available_width() - 4.0).max(80.0);
-            ui.allocate_ui_with_layout(
-                egui::vec2(max_box_w, 28.0),
-                egui::Layout::left_to_right(egui::Align::Center),
-                |ui| {
-                    egui::Frame::new()
-                        .fill(palette.input_bg)
-                        .inner_margin(egui::Margin::symmetric(8, 4))
-                        .stroke(egui::Stroke::new(1.0, palette.accent))
-                        .corner_radius(egui::CornerRadius::same(4))
-                        .show(ui, |ui| {
-                            ui.set_max_width(max_box_w);
-                            ui.horizontal(|ui| {
-                                let input_w = (max_box_w - 42.0).max(60.0);
-                                let resp = ui.add(
-                                    egui::TextEdit::singleline(&mut self.filter)
-                                        .frame(false)
-                                        .clip_text(true)
-                                        .hint_text("Filter files...")
-                                        .desired_width(input_w),
-                                );
-                                if resp.clicked() || self.filter.is_empty() {
-                                    resp.request_focus();
-                                }
-                                if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
-                                    self.filter.clear();
-                                    self.show_filter_box = false;
-                                }
-                                if icon_btn(ui, icon_pack, UiIcon::Close, "Close Filter", palette.text_muted, 10.5) {
-                                    self.filter.clear();
-                                    self.show_filter_box = false;
-                                }
-                            });
-                        });
-                },
+            let box_w = ui.available_width().max(40.0);
+            let (box_rect, _) = ui.allocate_exact_size(egui::vec2(box_w, 26.0), egui::Sense::hover());
+            ui.painter().rect(
+                box_rect,
+                egui::CornerRadius::same(4),
+                palette.input_bg,
+                egui::Stroke::new(1.0, palette.accent),
+                egui::StrokeKind::Inside,
             );
-            ui.add_space(4.0);
-        }
-
-        // VS Code–style inline New File / New Folder input (Enter creates, Esc cancels — no Create/Cancel card!)
-        if let Some(parent) = self.new_item_parent.clone() {
-            ui.horizontal(|ui| {
-                ui.add_space(12.0);
-                let dummy_path = if self.new_item_is_dir {
-                    Path::new("new_folder")
-                } else {
-                    Path::new("new_file.txt")
-                };
-                draw_tree_icon_with_pack(ui, icon_pack, dummy_path, false, icon_theme, palette);
-                let resp = ui.add(
-                    egui::TextEdit::singleline(&mut self.new_item_name)
-                        .hint_text(if self.new_item_is_dir {
-                            "folder name (Enter)"
-                        } else {
-                            "file name (Enter)"
-                        })
-                        .desired_width((ui.available_width() - 4.0).max(80.0)),
-                );
+            let inner_rect = box_rect.shrink2(egui::vec2(6.0, 2.0));
+            let mut line = ui.new_child(
+                egui::UiBuilder::new()
+                    .max_rect(inner_rect)
+                    .layout(egui::Layout::left_to_right(egui::Align::Center)),
+            );
+            line.set_clip_rect(inner_rect);
+            line.spacing_mut().item_spacing.x = 4.0;
+            let input_w = (inner_rect.width() - 22.0).max(16.0);
+            let resp = line.add_sized(
+                egui::vec2(input_w, 20.0),
+                egui::TextEdit::singleline(&mut self.filter)
+                    .frame(false)
+                    .clip_text(true)
+                    .hint_text("Filter files..."),
+            );
+            if self.filter_just_opened {
                 resp.request_focus();
-                if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
-                    self.new_item_parent = None;
-                    self.new_item_name.clear();
-                } else if ui.input(|i| i.key_pressed(egui::Key::Enter)) {
-                    let name = self.new_item_name.trim().to_string();
-                    if !name.is_empty() {
-                        let target = parent.join(&name);
-                        let res = if self.new_item_is_dir {
-                            fs::create_dir_all(&target)
-                        } else {
-                            if let Some(p) = target.parent() {
-                                let _ = fs::create_dir_all(p);
-                            }
-                            fs::write(&target, "")
-                        };
-                        match res {
-                            Ok(_) => {
-                                self.dir_cache.remove(&parent);
-                                self.expanded_dirs.insert(parent);
-                                if !self.new_item_is_dir {
-                                    action = Some(ExplorerAction::OpenFile(target));
-                                }
-                                self.last_status = Some(format!("Created {}", name));
-                            }
-                            Err(e) => {
-                                self.last_status = Some(format!("Error: {}", e));
-                            }
-                        }
-                    }
-                    self.new_item_parent = None;
-                    self.new_item_name.clear();
-                }
-            });
+                self.filter_just_opened = false;
+            }
+            if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                self.filter.clear();
+                self.show_filter_box = false;
+            }
+            if icon_btn(&mut line, icon_pack, UiIcon::Close, "Close Filter", palette.text_muted, 10.5) {
+                self.filter.clear();
+                self.show_filter_box = false;
+            }
             ui.add_space(4.0);
-        }
-
-        // Rename inline prompt
-        if let Some(target) = self.rename_target.clone() {
-            ui.group(|ui| {
-                ui.label(RichText::new("Rename to:").small().color(palette.accent));
-                let resp = ui.text_edit_singleline(&mut self.rename_name);
-                ui.horizontal(|ui| {
-                    if ui.small_button("Rename").clicked()
-                        || (resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)))
-                    {
-                        let name = self.rename_name.trim();
-                        if !name.is_empty() {
-                            if let Some(parent) = target.parent() {
-                                let dest = parent.join(name);
-                                match fs::rename(&target, &dest) {
-                                    Ok(_) => {
-                                        self.dir_cache.remove(parent);
-                                        self.last_status = Some(format!("Renamed to {}", name));
-                                    }
-                                    Err(e) => {
-                                        self.last_status = Some(format!("Rename error: {}", e));
-                                    }
-                                }
-                            }
-                        }
-                        self.rename_target = None;
-                    }
-                    if ui.small_button("Cancel").clicked() {
-                        self.rename_target = None;
-                    }
-                });
-            });
         }
 
         if let Some(target) = self.pending_delete.clone() {
@@ -386,7 +318,7 @@ impl ProjectExplorer {
             });
         }
 
-        // Collapsible project root row matching screenshot #1 (`⌄ Code...  [+file][+dir][↻][⊟]`)
+        // Collapsible project root row (`⌄ PROJECT  [+file][+dir][↻][⊟]`) with reserved rects so icons never overlap
         let root_expanded = self.expanded_dirs.contains(&root);
         let root_name = root
             .file_name()
@@ -394,51 +326,82 @@ impl ProjectExplorer {
             .unwrap_or_else(|| root.to_string_lossy().to_string());
         let hovered = ui.rect_contains_pointer(ui.max_rect());
 
-        ui.horizontal(|ui| {
-            let (cr, cresp) = ui.allocate_exact_size(egui::vec2(14.0, 18.0), egui::Sense::click());
-            paint_ui_icon(
-                ui.painter(),
-                cr.center(),
-                if root_expanded { UiIcon::ChevronDown } else { UiIcon::ChevronRight },
-                5.0,
-                palette.text_bright,
-            );
-            let name_resp = ui.add(
-                egui::Label::new(RichText::new(root_name.to_uppercase()).size(11.0).strong().color(palette.text_bright))
-                    .truncate()
-                    .sense(egui::Sense::click()),
-            ).on_hover_text(&root_name);
-            if cresp.clicked() || name_resp.clicked() {
-                if root_expanded {
-                    self.expanded_dirs.remove(&root);
-                } else {
-                    self.expanded_dirs.insert(root.clone());
-                }
+        let row_w = ui.available_width().max(40.0);
+        let (row_rect, _) = ui.allocate_exact_size(egui::vec2(row_w, 22.0), egui::Sense::hover());
+        let icons_w = if hovered { 88.0_f32.min((row_w - 28.0).max(0.0)) } else { 0.0 };
+        let left_rect = egui::Rect::from_min_max(
+            row_rect.min,
+            egui::pos2((row_rect.max.x - icons_w).max(row_rect.min.x + 16.0), row_rect.max.y),
+        );
+        let mut left_ui = ui.new_child(
+            egui::UiBuilder::new()
+                .max_rect(left_rect)
+                .layout(egui::Layout::left_to_right(egui::Align::Center)),
+        );
+        left_ui.set_clip_rect(left_rect);
+        left_ui.spacing_mut().item_spacing.x = 2.0;
+        let (cr, cresp) = left_ui.allocate_exact_size(egui::vec2(14.0, 18.0), egui::Sense::click());
+        paint_ui_icon(
+            left_ui.painter(),
+            cr.center(),
+            if root_expanded { UiIcon::ChevronDown } else { UiIcon::ChevronRight },
+            5.0,
+            palette.text_bright,
+        );
+        let name_resp = left_ui
+            .add(
+                egui::Label::new(
+                    RichText::new(root_name.to_uppercase())
+                        .size(11.0)
+                        .strong()
+                        .color(palette.text_bright),
+                )
+                .truncate()
+                .sense(egui::Sense::click()),
+            )
+            .on_hover_text(&root_name);
+        if cresp.clicked() || name_resp.clicked() {
+            if root_expanded {
+                self.expanded_dirs.remove(&root);
+            } else {
+                self.expanded_dirs.insert(root.clone());
             }
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if !hovered {
-                    return;
-                }
-                if icon_btn(ui, icon_pack, UiIcon::CollapseAll, "Collapse Folders in Explorer", palette.text_muted, 13.0) {
-                    self.expanded_dirs.clear();
-                    self.expanded_dirs.insert(root.clone());
-                }
-                if icon_btn(ui, icon_pack, UiIcon::Refresh, "Refresh Explorer", palette.text_muted, 12.5) {
-                    self.invalidate_cache();
-                    self.last_status = Some("Refreshed.".to_string());
-                }
-                if icon_btn(ui, icon_pack, UiIcon::NewFolder, "New Folder", palette.text_muted, 13.0) {
-                    self.new_item_parent = Some(root.clone());
-                    self.new_item_is_dir = true;
-                    self.new_item_name.clear();
-                }
-                if icon_btn(ui, icon_pack, UiIcon::NewFile, "New File", palette.text_muted, 13.0) {
-                    self.new_item_parent = Some(root.clone());
-                    self.new_item_is_dir = false;
-                    self.new_item_name.clear();
-                }
-            });
-        });
+        }
+        if hovered && icons_w >= 84.0 {
+            let right_rect = egui::Rect::from_min_max(
+                egui::pos2(row_rect.max.x - icons_w, row_rect.min.y),
+                row_rect.max,
+            );
+            let mut right_ui = ui.new_child(
+                egui::UiBuilder::new()
+                    .max_rect(right_rect)
+                    .layout(egui::Layout::right_to_left(egui::Align::Center)),
+            );
+            right_ui.set_clip_rect(right_rect);
+            right_ui.spacing_mut().item_spacing.x = 2.0;
+            if icon_btn(&mut right_ui, icon_pack, UiIcon::CollapseAll, "Collapse Folders in Explorer", palette.text_muted, 13.0) {
+                self.expanded_dirs.clear();
+                self.expanded_dirs.insert(root.clone());
+            }
+            if icon_btn(&mut right_ui, icon_pack, UiIcon::Refresh, "Refresh Explorer", palette.text_muted, 12.5) {
+                self.invalidate_cache();
+                self.last_status = Some("Refreshed.".to_string());
+            }
+            if icon_btn(&mut right_ui, icon_pack, UiIcon::NewFolder, "New Folder", palette.text_muted, 13.0) {
+                self.expanded_dirs.insert(root.clone());
+                self.new_item_parent = Some(root.clone());
+                self.new_item_is_dir = true;
+                self.new_item_name.clear();
+                self.new_item_just_opened = true;
+            }
+            if icon_btn(&mut right_ui, icon_pack, UiIcon::NewFile, "New File", palette.text_muted, 13.0) {
+                self.expanded_dirs.insert(root.clone());
+                self.new_item_parent = Some(root.clone());
+                self.new_item_is_dir = false;
+                self.new_item_name.clear();
+                self.new_item_just_opened = true;
+            }
+        }
 
         if root_expanded {
             egui::ScrollArea::vertical()
@@ -467,6 +430,117 @@ impl ProjectExplorer {
     }
 
     #[allow(clippy::too_many_arguments)]
+    fn render_inline_new_item(
+        &mut self,
+        ui: &mut egui::Ui,
+        parent: &Path,
+        depth: usize,
+        palette: &ThemePalette,
+        icon_theme: IconThemeKind,
+        icon_pack: &CustomIconPack,
+        action: &mut Option<ExplorerAction>,
+    ) {
+        let row_w = ui.available_width().max(80.0);
+        let (row, _) = ui.allocate_exact_size(egui::vec2(row_w, 24.0), egui::Sense::hover());
+        for lvl in 0..depth {
+            ui.painter().vline(
+                row.left() + 15.0 + lvl as f32 * 8.0,
+                row.y_range(),
+                egui::Stroke::new(1.0, Color32::from_rgb(64, 64, 64)),
+            );
+        }
+        let mut inner = row;
+        inner.min.x += 8.0 + depth as f32 * 8.0;
+        let mut line = ui.new_child(
+            egui::UiBuilder::new()
+                .max_rect(inner)
+                .layout(egui::Layout::left_to_right(egui::Align::Center)),
+        );
+        line.spacing_mut().item_spacing.x = 4.0;
+        line.add_space(14.0);
+
+        // Live file/folder icon matching typed extension (just like VS Code!)
+        let typed = self.new_item_name.trim();
+        let preview_path = if self.new_item_is_dir {
+            PathBuf::from(if typed.is_empty() { "new_folder" } else { typed })
+        } else {
+            PathBuf::from(if typed.is_empty() { "untitled" } else { typed })
+        };
+        draw_tree_icon_with_pack(&mut line, icon_pack, &preview_path, false, icon_theme, palette);
+
+        let box_w = (line.available_width() - 4.0).max(50.0);
+        let mut committed = false;
+        let mut cancelled = false;
+        let frame_resp = egui::Frame::new()
+            .fill(palette.input_bg)
+            .stroke(egui::Stroke::new(1.0, palette.accent))
+            .inner_margin(egui::Margin::symmetric(5, 2))
+            .corner_radius(egui::CornerRadius::same(2))
+            .show(&mut line, |ui| {
+                let edit_w = (box_w - 12.0).max(36.0);
+                let resp = ui.add(
+                    egui::TextEdit::singleline(&mut self.new_item_name)
+                        .frame(false)
+                        .clip_text(true)
+                        .hint_text(if self.new_item_is_dir {
+                            "folder name"
+                        } else {
+                            "file name"
+                        })
+                        .desired_width(edit_w),
+                );
+                let just_opened = self.new_item_just_opened;
+                if just_opened {
+                    resp.request_focus();
+                    self.new_item_just_opened = false;
+                }
+                if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                    cancelled = true;
+                } else if resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                    committed = true;
+                } else if !just_opened && resp.lost_focus() {
+                    cancelled = true;
+                }
+            });
+        let _ = frame_resp;
+
+        if committed {
+            let name = self.new_item_name.trim().to_string();
+            if !name.is_empty() {
+                let target = parent.join(&name);
+                let res = if self.new_item_is_dir {
+                    fs::create_dir_all(&target)
+                } else {
+                    if let Some(p) = target.parent() {
+                        let _ = fs::create_dir_all(p);
+                    }
+                    fs::write(&target, "")
+                };
+                match res {
+                    Ok(_) => {
+                        self.dir_cache.remove(parent);
+                        self.expanded_dirs.insert(parent.to_path_buf());
+                        if self.new_item_is_dir {
+                            self.expanded_dirs.insert(target.clone());
+                        } else {
+                            *action = Some(ExplorerAction::OpenFile(target));
+                        }
+                        self.last_status = Some(format!("Created {}", name));
+                    }
+                    Err(e) => {
+                        self.last_status = Some(format!("Error: {}", e));
+                    }
+                }
+            }
+            self.new_item_parent = None;
+            self.new_item_name.clear();
+        } else if cancelled {
+            self.new_item_parent = None;
+            self.new_item_name.clear();
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
     fn render_dir_entries(
         &mut self,
         ui: &mut egui::Ui,
@@ -481,6 +555,10 @@ impl ProjectExplorer {
         active_file: Option<&Path>,
         action: &mut Option<ExplorerAction>,
     ) {
+        if self.new_item_parent.as_deref() == Some(dir) {
+            self.render_inline_new_item(ui, dir, depth, palette, icon_theme, icon_pack, action);
+        }
+
         let entries = self.get_dir_entries(dir);
 
         for (path, name, is_dir) in entries {
@@ -490,6 +568,98 @@ impl ProjectExplorer {
 
             let is_selected = active_file == Some(path.as_path());
             let expanded = self.expanded_dirs.contains(&path);
+            let is_renaming = self.rename_target.as_deref() == Some(path.as_path());
+            if is_renaming {
+                let row_w = ui.available_width().max(60.0);
+                let (row, _) = ui.allocate_exact_size(egui::vec2(row_w, 24.0), egui::Sense::hover());
+                for lvl in 0..depth {
+                    ui.painter().vline(
+                        row.left() + 15.0 + lvl as f32 * 8.0,
+                        row.y_range(),
+                        egui::Stroke::new(1.0, Color32::from_rgb(64, 64, 64)),
+                    );
+                }
+                let mut inner = row;
+                inner.min.x += 8.0 + depth as f32 * 8.0;
+                let mut line = ui.new_child(
+                    egui::UiBuilder::new()
+                        .max_rect(inner)
+                        .layout(egui::Layout::left_to_right(egui::Align::Center)),
+                );
+                line.spacing_mut().item_spacing.x = 4.0;
+                let (cr, _) = line.allocate_exact_size(egui::vec2(14.0, 18.0), egui::Sense::hover());
+                if is_dir {
+                    let chevron = if expanded { UiIcon::ChevronDown } else { UiIcon::ChevronRight };
+                    paint_ui_icon(line.painter(), cr.center(), chevron, 4.5, palette.text_muted);
+                }
+                let typed = self.rename_name.trim();
+                let preview_path = if typed.is_empty() {
+                    path.clone()
+                } else {
+                    path.parent().map(|p| p.join(typed)).unwrap_or_else(|| PathBuf::from(typed))
+                };
+                draw_tree_icon_with_pack(&mut line, icon_pack, &preview_path, expanded, icon_theme, palette);
+
+                let box_w = (line.available_width() - 4.0).max(40.0);
+                let mut committed = false;
+                let mut cancelled = false;
+                egui::Frame::new()
+                    .fill(palette.input_bg)
+                    .stroke(egui::Stroke::new(1.0, palette.accent))
+                    .inner_margin(egui::Margin::symmetric(5, 2))
+                    .corner_radius(egui::CornerRadius::same(2))
+                    .show(&mut line, |ui| {
+                        let edit_w = (box_w - 12.0).max(28.0);
+                        let resp = ui.add(
+                            egui::TextEdit::singleline(&mut self.rename_name)
+                                .frame(false)
+                                .clip_text(true)
+                                .desired_width(edit_w),
+                        );
+                        let just_opened = self.rename_just_opened;
+                        if just_opened {
+                            resp.request_focus();
+                            self.rename_just_opened = false;
+                        }
+                        if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                            cancelled = true;
+                        } else if resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                            committed = true;
+                        } else if !just_opened && resp.lost_focus() {
+                            cancelled = true;
+                        }
+                    });
+
+                if committed {
+                    let new_name = self.rename_name.trim().to_string();
+                    if !new_name.is_empty() && new_name != name {
+                        if let Some(parent) = path.parent() {
+                            let dest = parent.join(&new_name);
+                            match fs::rename(&path, &dest) {
+                                Ok(_) => {
+                                    self.dir_cache.remove(parent);
+                                    if is_dir && self.expanded_dirs.remove(&path) {
+                                        self.expanded_dirs.insert(dest);
+                                    }
+                                    self.last_status = Some(format!("Renamed to {}", new_name));
+                                }
+                                Err(e) => {
+                                    self.last_status = Some(format!("Rename error: {}", e));
+                                }
+                            }
+                        }
+                    }
+                    self.rename_target = None;
+                    self.rename_name.clear();
+                    self.rename_just_opened = false;
+                } else if cancelled {
+                    self.rename_target = None;
+                    self.rename_name.clear();
+                    self.rename_just_opened = false;
+                }
+                continue;
+            }
+
             let (row, resp) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 22.0), egui::Sense::click());
             if is_selected {
                 ui.painter().rect_filled(row, 0.0, Color32::from_rgb(4, 57, 94));
@@ -533,15 +703,19 @@ impl ProjectExplorer {
                 apply_menu_popup_visuals(ui, palette);
                 if is_dir {
                     if icon_menu_item(ui, icon_pack, UiIcon::NewFile, "New File...", palette.editor_fg, palette.text_muted, palette) {
+                        self.expanded_dirs.insert(path.clone());
                         self.new_item_parent = Some(path.clone());
                         self.new_item_is_dir = false;
                         self.new_item_name.clear();
+                        self.new_item_just_opened = true;
                         ui.close_menu();
                     }
                     if icon_menu_item(ui, icon_pack, UiIcon::NewFolder, "New Folder...", palette.editor_fg, palette.text_muted, palette) {
+                        self.expanded_dirs.insert(path.clone());
                         self.new_item_parent = Some(path.clone());
                         self.new_item_is_dir = true;
                         self.new_item_name.clear();
+                        self.new_item_just_opened = true;
                         ui.close_menu();
                     }
                     ui.separator();
@@ -617,6 +791,7 @@ impl ProjectExplorer {
                 if icon_menu_item(ui, icon_pack, UiIcon::Rename, "Rename", palette.editor_fg, palette.text_muted, palette) {
                     self.rename_target = Some(path.clone());
                     self.rename_name = name.clone();
+                    self.rename_just_opened = true;
                     ui.close_menu();
                 }
                 if icon_menu_item(ui, icon_pack, UiIcon::Trash, "Delete", palette.error, palette.error, palette) {
@@ -651,7 +826,7 @@ impl ProjectExplorer {
     ) -> Option<ExplorerAction> {
         let mut action = None;
 
-        // VS Code Search header with icon toolbar (matching screenshot #1)
+        // Search header with icon toolbar
         ui.horizontal(|ui| {
             ui.label(RichText::new("SEARCH").size(11.0).color(palette.text_bright));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {

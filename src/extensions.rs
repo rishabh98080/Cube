@@ -14,6 +14,7 @@ pub enum ExtensionSource {
 }
 
 impl ExtensionSource {
+    #[allow(dead_code)]
     pub fn label(&self) -> &'static str {
         match self {
             ExtensionSource::BuiltIn => "Built-in",

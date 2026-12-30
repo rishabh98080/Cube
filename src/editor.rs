@@ -168,6 +168,7 @@ pub fn char_idx_to_byte_idx(text: &str, char_idx: usize) -> usize {
         .unwrap_or(text.len())
 }
 
+#[allow(dead_code)]
 /// Auto-indent helper: returns the whitespace (and optional extra indent) to insert after Enter.
 pub fn compute_auto_indent(prev_line: &str, tab_size: usize) -> String {
     let leading: String = prev_line
@@ -180,11 +181,225 @@ pub fn compute_auto_indent(prev_line: &str, tab_size: usize) -> String {
         || trimmed.ends_with('[')
         || trimmed.ends_with(':');
     if should_indent {
-        let unit = if leading.contains('\t') { "\t".to_string() } else { " ".repeat(tab_size) };
+        let unit = if leading.contains('\t') {
+            "\t".to_string()
+        } else {
+            " ".repeat(tab_size)
+        };
         leading + &unit
     } else {
         leading
     }
+}
+
+/// Compute text to insert after pressing Enter (handles matching `{|}`, `(|)`, `[|]` split-line expansion).
+/// Returns `(inserted_text, cursor_advance_chars)`.
+pub fn compute_enter_edit(
+    prev_line: &str,
+    next_char: Option<char>,
+    tab_size: usize,
+    use_spaces: bool,
+) -> (String, usize) {
+    let leading: String = prev_line
+        .chars()
+        .take_while(|c| *c == ' ' || *c == '\t')
+        .collect();
+    let trimmed = prev_line.trim_end();
+    let opener = trimmed.chars().last();
+    let unit = if !use_spaces || leading.contains('\t') {
+        "\t".to_string()
+    } else {
+        " ".repeat(tab_size)
+    };
+
+    let should_indent = matches!(opener, Some('{' | '(' | '[' | ':'));
+    let inner = if should_indent {
+        format!("{}{}", leading, unit)
+    } else {
+        leading.clone()
+    };
+
+    let is_split_pair = matches!(
+        (opener, next_char),
+        (Some('{'), Some('}')) | (Some('('), Some(')')) | (Some('['), Some(']'))
+    );
+    if is_split_pair {
+        let adv = inner.chars().count();
+        (format!("{}\n{}", inner, leading), adv)
+    } else {
+        let adv = inner.chars().count();
+        (inner, adv)
+    }
+}
+
+/// Insert spaces to the next `tab_size` tab stop (or a `\t` when `use_spaces` is false).
+pub fn insert_tab_at_cursor(
+    text: &mut String,
+    cursor_char: usize,
+    tab_size: usize,
+    use_spaces: bool,
+) -> usize {
+    let byte_idx = char_idx_to_byte_idx(text, cursor_char);
+    if !use_spaces {
+        text.insert(byte_idx, '\t');
+        return cursor_char + 1;
+    }
+    let line_start = text[..byte_idx].rfind('\n').map(|p| p + 1).unwrap_or(0);
+    let col = text[line_start..byte_idx].chars().count();
+    let tab_w = tab_size.max(1);
+    let spaces = tab_w - (col % tab_w);
+    let indent_str = " ".repeat(spaces);
+    text.insert_str(byte_idx, &indent_str);
+    cursor_char + spaces
+}
+
+fn line_starts_for_char_range(text: &str, start_char: usize, end_char: usize) -> Vec<usize> {
+    let total_chars = text.chars().count();
+    let lo = start_char.min(end_char).min(total_chars);
+    let hi = start_char.max(end_char).min(total_chars);
+    let lo_byte = char_idx_to_byte_idx(text, lo);
+    let mut hi_byte = char_idx_to_byte_idx(text, hi);
+
+    // If selection ends cleanly at col 0 of a trailing line after `\n`, don't indent that trailing line
+    if hi > lo && hi_byte > 0 && text.as_bytes().get(hi_byte - 1) == Some(&b'\n') {
+        hi_byte -= 1;
+    }
+
+    let first_line_start = text[..lo_byte].rfind('\n').map(|p| p + 1).unwrap_or(0);
+    let mut starts = vec![first_line_start];
+    let mut pos = first_line_start;
+    while pos <= hi_byte {
+        if let Some(rel_nl) = text[pos..].find('\n') {
+            let nl = pos + rel_nl;
+            if nl < hi_byte && nl + 1 <= text.len() {
+                starts.push(nl + 1);
+                pos = nl + 1;
+            } else {
+                break;
+            }
+        } else {
+            break;
+        }
+    }
+    starts
+}
+
+/// Indent every line overlapping `[start_char, end_char]` and return adjusted `(start_char, end_char)`.
+pub fn indent_lines_in_range(
+    text: &mut String,
+    start_char: usize,
+    end_char: usize,
+    tab_size: usize,
+    use_spaces: bool,
+) -> (usize, usize) {
+    let unit = if use_spaces {
+        " ".repeat(tab_size.max(1))
+    } else {
+        "\t".to_string()
+    };
+    let unit_chars = unit.chars().count();
+    let starts = line_starts_for_char_range(text, start_char, end_char);
+    let start_byte = char_idx_to_byte_idx(text, start_char.min(end_char));
+    let mut new_start = start_char.min(end_char);
+    let mut new_end = start_char.max(end_char);
+
+    for &line_byte in starts.iter().rev() {
+        let line_char = text[..line_byte].chars().count();
+        text.insert_str(line_byte, &unit);
+        if line_byte <= start_byte {
+            new_start += unit_chars;
+        }
+        if line_char <= new_end {
+            new_end += unit_chars;
+        }
+    }
+    if start_char <= end_char {
+        (new_start, new_end)
+    } else {
+        (new_end, new_start)
+    }
+}
+
+/// Dedent every line overlapping `[start_char, end_char]` (works for single cursor too).
+pub fn dedent_lines_in_range(
+    text: &mut String,
+    start_char: usize,
+    end_char: usize,
+    tab_size: usize,
+) -> (usize, usize) {
+    let tab_w = tab_size.max(1);
+    let starts = line_starts_for_char_range(text, start_char, end_char);
+    let lo_orig = start_char.min(end_char);
+    let hi_orig = start_char.max(end_char);
+    let mut new_lo = lo_orig;
+    let mut new_hi = hi_orig;
+
+    for &line_byte in starts.iter().rev() {
+        let line_char = text[..line_byte].chars().count();
+        let remove_len = if text[line_byte..].starts_with('\t') {
+            1
+        } else {
+            text[line_byte..]
+                .chars()
+                .take(tab_w)
+                .take_while(|c| *c == ' ')
+                .count()
+        };
+        if remove_len > 0 {
+            let rm_bytes = text[line_byte..]
+                .char_indices()
+                .nth(remove_len)
+                .map(|(b, _)| b)
+                .unwrap_or(text.len() - line_byte);
+            text.drain(line_byte..line_byte + rm_bytes);
+            if new_lo > line_char {
+                new_lo = (new_lo - line_char).saturating_sub(remove_len) + line_char;
+            }
+            if new_hi > line_char {
+                new_hi = (new_hi - line_char).saturating_sub(remove_len) + line_char;
+            }
+        }
+    }
+    if start_char <= end_char {
+        (new_lo, new_hi)
+    } else {
+        (new_hi, new_lo)
+    }
+}
+
+/// When typing a closing bracket (`}`, `]`, `)`) on a line whose prefix is purely whitespace,
+/// dedent that line by one indent stop so the closing brace aligns with its block.
+pub fn try_auto_dedent_closing(
+    text: &mut String,
+    cursor_char_after_closer: usize,
+    tab_size: usize,
+) -> Option<usize> {
+    if cursor_char_after_closer == 0 {
+        return None;
+    }
+    let byte_after = char_idx_to_byte_idx(text, cursor_char_after_closer);
+    let closer_start = text[..byte_after].char_indices().last()?.0;
+    let line_start = text[..closer_start].rfind('\n').map(|p| p + 1).unwrap_or(0);
+    let ws = &text[line_start..closer_start];
+    if ws.is_empty() || !ws.chars().all(|c| c == ' ' || c == '\t') {
+        return None;
+    }
+    let remove_chars = if ws.ends_with('\t') {
+        1
+    } else {
+        let rem = ws.chars().count() % tab_size.max(1);
+        if rem == 0 {
+            tab_size.max(1).min(ws.chars().count())
+        } else {
+            rem
+        }
+    };
+    let rm_start_byte = char_idx_to_byte_idx(
+        text,
+        text[..closer_start].chars().count() - remove_chars,
+    );
+    text.drain(rm_start_byte..closer_start);
+    Some(cursor_char_after_closer.saturating_sub(remove_chars))
 }
 
 /// Return matching closing delimiter for auto-close brackets & quotes.
@@ -303,6 +518,33 @@ mod tests {
         assert_eq!(compute_auto_indent("    fn main() {", 4), "        ");
         assert_eq!(compute_auto_indent("  def foo():", 4), "      ");
         assert_eq!(compute_auto_indent("    let x = 1;", 4), "    ");
+        assert_eq!(compute_auto_indent("", 4), "");
+
+        let (ins, adv) = compute_enter_edit("    fn main() {", Some('}'), 4, true);
+        assert_eq!(ins, "        \n    ");
+        assert_eq!(adv, 8);
+    }
+
+    #[test]
+    fn test_tab_indent_dedent_and_closing_dedent() {
+        let mut s = "  let x = 1;".to_string();
+        let next = insert_tab_at_cursor(&mut s, 2, 4, true);
+        assert_eq!(s, "    let x = 1;");
+        assert_eq!(next, 4);
+
+        let mut lines = "a\n    b\n        c".to_string();
+        let orig_len = lines.chars().count();
+        let (a, b) = indent_lines_in_range(&mut lines, 0, orig_len, 4, true);
+        assert_eq!(lines, "    a\n        b\n            c");
+        let (a2, b2) = dedent_lines_in_range(&mut lines, a, b, 4);
+        assert_eq!(lines, "a\n    b\n        c");
+        assert_eq!((a2, b2), (0, orig_len));
+
+        let mut brace = "fn main() {\n        }".to_string();
+        let pos = brace.chars().count();
+        let dedented = try_auto_dedent_closing(&mut brace, pos, 4).unwrap();
+        assert_eq!(brace, "fn main() {\n    }");
+        assert_eq!(dedented, brace.chars().count());
     }
 
     #[test]

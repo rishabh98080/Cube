@@ -1,4 +1,5 @@
 mod app;
+mod browser;
 mod debugger;
 mod editor;
 mod explorer;

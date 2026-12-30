@@ -1,7 +1,9 @@
+use crate::browser::WebPreviewPanel;
 use crate::debugger::DapSession;
 use crate::editor::{
-    char_idx_to_byte_idx, collect_suggestions, compute_auto_indent, current_word_prefix,
-    line_col_from_char_idx, line_start_char_idx, matching_closer, EditorTab,
+    char_idx_to_byte_idx, collect_suggestions, compute_enter_edit, current_word_prefix,
+    dedent_lines_in_range, indent_lines_in_range, insert_tab_at_cursor, line_col_from_char_idx,
+    line_start_char_idx, matching_closer, try_auto_dedent_closing, EditorTab,
 };
 use crate::explorer::{ExplorerAction, ProjectExplorer};
 use crate::extensions::ExtensionRegistry;
@@ -53,7 +55,8 @@ pub struct RustCodeApp {
     runner: CodeRunner,
     debugger: DapSession,
     terminal: IntegratedTerminal,
-    llm: LlmPanel,
+    llm: Option<LlmPanel>,
+    browser: Option<WebPreviewPanel>,
 
     tabs: Vec<EditorTab>,
     active_tab: usize,
@@ -65,6 +68,7 @@ pub struct RustCodeApp {
     show_sidebar: bool,
     side_view: SideView,
     show_llm_panel: bool,
+    show_browser_panel: bool,
     show_bottom_panel: bool,
     bottom_tab: BottomTab,
     show_settings_view: bool,
@@ -108,6 +112,12 @@ pub struct RustCodeApp {
     settings_show_api_key: bool,
     settings_category: SettingsCategory,
     settings_search: String,
+    show_add_llm_profile: bool,
+    new_llm_name: String,
+    new_llm_provider: LlmProvider,
+    new_llm_api_key: String,
+    new_llm_base_url: String,
+    new_llm_model: String,
     logo_texture: Option<TextureHandle>,
     icon_pack: CustomIconPack,
     first_frame: bool,
@@ -131,6 +141,10 @@ impl RustCodeApp {
         }
 
         let mut app = Self {
+            llm: settings.enable_llm_panel.then(LlmPanel::default),
+            show_llm_panel: settings.enable_llm_panel,
+            browser: settings.enable_browser_panel.then(WebPreviewPanel::default),
+            show_browser_panel: false,
             settings,
             extensions,
             highlighter: SyntaxHighlighter::new(),
@@ -138,7 +152,6 @@ impl RustCodeApp {
             runner: CodeRunner::default(),
             debugger: DapSession::default(),
             terminal: IntegratedTerminal::default(),
-            llm: LlmPanel::default(),
             tabs: Vec::new(),
             active_tab: 0,
             closed_tabs: Vec::new(),
@@ -146,7 +159,6 @@ impl RustCodeApp {
             untitled_counter: 1,
             show_sidebar: true,
             side_view: SideView::Explorer,
-            show_llm_panel: true,
             show_bottom_panel: false,
             bottom_tab: BottomTab::Output,
             show_settings_view: false,
@@ -180,6 +192,12 @@ impl RustCodeApp {
             settings_show_api_key: false,
             settings_category: SettingsCategory::All,
             settings_search: String::new(),
+            show_add_llm_profile: false,
+            new_llm_name: String::new(),
+            new_llm_provider: LlmProvider::Gemini,
+            new_llm_api_key: String::new(),
+            new_llm_base_url: LlmProvider::Gemini.default_base_url().to_string(),
+            new_llm_model: LlmProvider::Gemini.default_model().to_string(),
             logo_texture,
             icon_pack,
             first_frame: true,
@@ -264,18 +282,20 @@ fn main() {\n\
     }
 
     fn save_active_tab(&mut self) {
-        if self.tabs.is_empty() {
+        let Some(tab) = self.tabs.get(self.active_tab) else {
             return;
-        }
-        let has_real_path = self.tabs[self.active_tab]
+        };
+        let has_real_path = tab
             .path
             .as_ref()
             .map(|p| p.exists() || p.is_absolute())
             .unwrap_or(false);
         if has_real_path {
-            match self.tabs[self.active_tab].save() {
-                Ok(p) => self.set_toast(format!("Saved {}", p.display())),
-                Err(e) => self.set_toast(e),
+            if let Some(tab) = self.tabs.get_mut(self.active_tab) {
+                match tab.save() {
+                    Ok(p) => self.set_toast(format!("Saved {}", p.display())),
+                    Err(e) => self.set_toast(e),
+                }
             }
         } else {
             self.save_active_tab_as();
@@ -283,14 +303,15 @@ fn main() {\n\
     }
 
     fn save_active_tab_as(&mut self) {
-        if self.tabs.is_empty() {
+        let Some(suggested) = self.tabs.get(self.active_tab).map(|t| t.title.clone()) else {
             return;
-        }
-        let suggested = self.tabs[self.active_tab].title.clone();
+        };
         if let Some(path) = rfd::FileDialog::new().set_file_name(&suggested).save_file() {
-            match self.tabs[self.active_tab].save_as(path.clone()) {
-                Ok(p) => self.set_toast(format!("Saved {}", p.display())),
-                Err(e) => self.set_toast(e),
+            if let Some(tab) = self.tabs.get_mut(self.active_tab) {
+                match tab.save_as(path.clone()) {
+                    Ok(p) => self.set_toast(format!("Saved {}", p.display())),
+                    Err(e) => self.set_toast(e),
+                }
             }
         }
     }
@@ -300,6 +321,9 @@ fn main() {\n\
             return;
         }
         let removed = self.tabs.remove(idx);
+        if self.closed_tabs.len() >= 5 {
+            self.closed_tabs.remove(0);
+        }
         self.closed_tabs.push(removed);
         if self.active_tab >= self.tabs.len() && !self.tabs.is_empty() {
             self.active_tab = self.tabs.len() - 1;
@@ -557,7 +581,13 @@ fn main() {\n\
                     self.bottom_tab = BottomTab::Terminal;
                 }
             } else if ctrl && shift && i.consume_key(egui::Modifiers::CTRL | egui::Modifiers::SHIFT, egui::Key::L) {
-                self.show_llm_panel = !self.show_llm_panel;
+                if self.settings.enable_llm_panel {
+                    self.show_llm_panel = !self.show_llm_panel;
+                } else {
+                    self.show_settings_view = true;
+                    self.settings_category = SettingsCategory::Llm;
+                    self.set_toast("LLM Panel is disabled — enable it in Settings.");
+                }
             } else if ctrl && shift && i.consume_key(egui::Modifiers::CTRL | egui::Modifiers::SHIFT, egui::Key::E) {
                 self.show_sidebar = true;
                 self.side_view = SideView::Explorer;
@@ -655,7 +685,7 @@ fn main() {\n\
                     .stroke(Stroke::new(1.0, palette.border)),
             )
             .show(ctx, |ui| {
-                // Remove pill/button backgrounds & give generous 17px spacing matching rustcode-ui-demo.html
+                // Menu bar items with flat styling and generous horizontal spacing
                 {
                     let visuals = ui.visuals_mut();
                     visuals.widgets.inactive.bg_fill = egui::Color32::TRANSPARENT;
@@ -667,13 +697,6 @@ fn main() {\n\
                     visuals.button_frame = false;
                 }
                 ui.spacing_mut().item_spacing.x = 17.0;
-
-                // Allow dragging the frameless window from empty top bar space
-                let header_rect = ui.max_rect();
-                let drag_resp = ui.interact(header_rect, egui::Id::new("top_bar_drag"), egui::Sense::drag());
-                if drag_resp.drag_started() {
-                    ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);
-                }
 
                 // Logo placed cleanly in the TOP-LEFT corner (not centered!)
                 ui.horizontal_centered(|ui| {
@@ -782,7 +805,9 @@ fn main() {\n\
                             self.bottom_tab = BottomTab::Terminal;
                             ui.close_menu();
                         }
-                        if icon_menu_item(ui, &self.icon_pack, UiIcon::SidebarRight, "Toggle LLM Side Panel (Ctrl+Shift+L)", palette.editor_fg, palette.text_muted, palette) {
+                        if self.settings.enable_llm_panel
+                            && icon_menu_item(ui, &self.icon_pack, UiIcon::SidebarRight, "Toggle LLM Side Panel (Ctrl+Shift+L)", palette.editor_fg, palette.text_muted, palette)
+                        {
                             self.show_llm_panel = !self.show_llm_panel;
                             ui.close_menu();
                         }
@@ -873,7 +898,7 @@ fn main() {\n\
                         }
                     });
 
-                    // Right-side header controls matching rustcode-ui-demo.html
+                    // Right-side header controls
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         ui.spacing_mut().item_spacing.x = 12.0;
                         // Window controls: Close, Maximize, Minimize
@@ -942,15 +967,32 @@ fn main() {\n\
                             self.show_quick_open = true;
                             self.quick_open_query.clear();
                         }
-                        if icon_btn(
-                            ui,
-                            &self.icon_pack,
-                            UiIcon::SidebarRight,
-                            "Toggle Agent Side Panel (Ctrl+Shift+L)",
-                            if self.show_llm_panel { palette.text_bright } else { palette.text_muted },
-                            13.5,
-                        ) {
+                        if self.settings.enable_llm_panel
+                            && icon_btn(
+                                ui,
+                                &self.icon_pack,
+                                UiIcon::SidebarRight,
+                                "Toggle Agent Side Panel (Ctrl+Shift+L)",
+                                if self.show_llm_panel { palette.text_bright } else { palette.text_muted },
+                                13.5,
+                            )
+                        {
                             self.show_llm_panel = !self.show_llm_panel;
+                        }
+                        if self.settings.enable_browser_panel
+                            && icon_btn(
+                                ui,
+                                &self.icon_pack,
+                                UiIcon::OpenFolder,
+                                "Open In-Editor Browser Page",
+                                if self.show_browser_panel { palette.accent } else { palette.text_muted },
+                                13.5,
+                            )
+                        {
+                            let browser = self.browser.get_or_insert_with(WebPreviewPanel::default);
+                            browser.is_open_tab = true;
+                            self.show_browser_panel = true;
+                            self.show_settings_view = false;
                         }
                         if icon_btn(
                             ui,
@@ -986,6 +1028,14 @@ fn main() {\n\
                         ) {
                             self.show_sidebar = true;
                             self.side_view = SideView::Extensions;
+                        }
+                        // Drag window ONLY from remaining empty space between left menus & right buttons (never over buttons!)
+                        let empty_gap = ui.available_rect_before_wrap();
+                        if empty_gap.width() > 8.0 {
+                            let drag_resp = ui.interact(empty_gap, egui::Id::new("top_bar_drag"), egui::Sense::drag());
+                            if drag_resp.drag_started() {
+                                ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);
+                            }
                         }
                     });
                 });
@@ -1099,7 +1149,9 @@ fn main() {\n\
                     .inner_margin(egui::Margin::same(8))
                     .stroke(Stroke::new(1.0, palette.border)),
             )
-            .show(ctx, |ui| match self.side_view {
+            .show(ctx, |ui| {
+                ui.set_max_width(ui.available_width());
+                match self.side_view {
                 SideView::Explorer => {
                     let active_file = self
                         .tabs
@@ -1161,7 +1213,7 @@ fn main() {\n\
                 SideView::Extensions => {
                     self.render_extensions_panel(ui, palette);
                 }
-            });
+            }});
     }
 
     fn import_vsix_dialog(&mut self) {
@@ -1201,37 +1253,49 @@ fn main() {\n\
         ui.horizontal(|ui| {
             ui.label(RichText::new("Run and Debug").strong().color(palette.text_bright));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let popup_id = ui.make_persistent_id("debug_more_actions_popup");
                 let (mr, mresp) = ui.allocate_exact_size(egui::vec2(22.0, 20.0), egui::Sense::click());
                 if mresp.hovered() {
                     ui.painter().rect_filled(mr, CornerRadius::same(3), palette.hover_bg);
                 }
                 paint_ui_icon(ui.painter(), mr.center(), UiIcon::MoreDots, 7.0, palette.text_muted);
-                mresp.on_hover_text("Debug Actions").context_menu(|ui| {
-                    apply_menu_popup_visuals(ui, palette);
-                    if icon_menu_item(ui, &self.icon_pack, UiIcon::Play, "Run Active File (F5)", palette.editor_fg, palette.success, palette) {
-                        self.run_active_file(ctx);
-                        ui.close_menu();
-                    }
-                    if icon_menu_item(ui, &self.icon_pack, UiIcon::Terminal, "Run in Integrated Terminal", palette.editor_fg, palette.text_muted, palette) {
-                        self.run_active_file_in_terminal(ctx);
-                        ui.close_menu();
-                    }
-                });
+                if mresp.clicked() {
+                    ui.memory_mut(|m| m.toggle_popup(popup_id));
+                }
+                let mresp = mresp.on_hover_text("Debug Actions");
+                egui::popup_below_widget(
+                    ui,
+                    popup_id,
+                    &mresp,
+                    egui::PopupCloseBehavior::CloseOnClick,
+                    |ui| {
+                        apply_menu_popup_visuals(ui, palette);
+                        ui.set_min_width(195.0);
+                        if icon_menu_item(ui, &self.icon_pack, UiIcon::Play, "Run Active File (F5)", palette.editor_fg, palette.success, palette) {
+                            self.run_active_file(ctx);
+                            ui.memory_mut(|m| m.close_popup());
+                        }
+                        if icon_menu_item(ui, &self.icon_pack, UiIcon::Terminal, "Run in Integrated Terminal", palette.editor_fg, palette.text_muted, palette) {
+                            self.run_active_file_in_terminal(ctx);
+                            ui.memory_mut(|m| m.close_popup());
+                        }
+                    },
+                );
             });
         });
         ui.add_space(8.0);
 
         let debug_ready = self.debug_command_for_active_tab().is_some();
 
-        // Compact short Start Debugging button (no Target/Engine lines!)
+        // Full-width Start Debugging button matching VS Code Run and Debug panel
         let btn_fill = if debug_ready { palette.accent } else { palette.card_bg };
         let btn_text = if debug_ready { egui::Color32::WHITE } else { palette.text_muted };
+        let full_w = ui.available_width().max(120.0);
         let debug_btn = egui::Button::new(RichText::new("Start Debugging").strong().color(btn_text))
             .fill(btn_fill)
             .stroke(Stroke::new(1.0, if debug_ready { palette.accent_hover } else { palette.border }))
-            .corner_radius(CornerRadius::same(4))
-            .min_size(egui::vec2(148.0, 28.0));
-        if ui.add_enabled(debug_ready, debug_btn).clicked() {
+            .corner_radius(CornerRadius::same(4));
+        if ui.add_enabled_ui(debug_ready, |ui| ui.add_sized([full_w, 30.0], debug_btn)).inner.clicked() {
             self.start_debugging_active_file(ctx);
         }
 
@@ -1372,31 +1436,43 @@ fn main() {\n\
     }
 
     fn render_extensions_panel(&mut self, ui: &mut egui::Ui, palette: &ThemePalette) {
-        // VS Code Extensions header (matching screenshot #2)
+        // Extensions panel header
         ui.horizontal(|ui| {
             ui.label(RichText::new("Extensions").strong().color(palette.text_bright));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let popup_id = ui.make_persistent_id("extensions_more_actions_popup");
                 let (mr, mresp) = ui.allocate_exact_size(egui::vec2(22.0, 20.0), egui::Sense::click());
                 if mresp.hovered() {
                     ui.painter().rect_filled(mr, CornerRadius::same(3), palette.hover_bg);
                 }
                 paint_ui_icon(ui.painter(), mr.center(), UiIcon::MoreDots, 7.0, palette.text_muted);
-                mresp.on_hover_text("More Actions").context_menu(|ui| {
-                    apply_menu_popup_visuals(ui, palette);
-                    if icon_menu_item(ui, &self.icon_pack, UiIcon::Plus, "Import VS Code .vsix...", palette.editor_fg, palette.text_muted, palette) {
-                        self.import_vsix_dialog();
-                        ui.close_menu();
-                    }
-                    if icon_menu_item(ui, &self.icon_pack, UiIcon::OpenFolder, "Import Extension Folder...", palette.editor_fg, palette.text_muted, palette) {
-                        self.import_ext_folder_dialog();
-                        ui.close_menu();
-                    }
-                    ui.separator();
-                    if icon_menu_item(ui, &self.icon_pack, UiIcon::Sliders, "Add Custom Language Extension...", palette.editor_fg, palette.text_muted, palette) {
-                        self.show_add_ext_form = !self.show_add_ext_form;
-                        ui.close_menu();
-                    }
-                });
+                if mresp.clicked() {
+                    ui.memory_mut(|m| m.toggle_popup(popup_id));
+                }
+                let mresp = mresp.on_hover_text("More Actions");
+                egui::popup_below_widget(
+                    ui,
+                    popup_id,
+                    &mresp,
+                    egui::PopupCloseBehavior::CloseOnClick,
+                    |ui| {
+                        apply_menu_popup_visuals(ui, palette);
+                        ui.set_min_width(220.0);
+                        if icon_menu_item(ui, &self.icon_pack, UiIcon::Plus, "Import VS Code .vsix...", palette.editor_fg, palette.text_muted, palette) {
+                            self.import_vsix_dialog();
+                            ui.memory_mut(|m| m.close_popup());
+                        }
+                        if icon_menu_item(ui, &self.icon_pack, UiIcon::OpenFolder, "Import Extension Folder...", palette.editor_fg, palette.text_muted, palette) {
+                            self.import_ext_folder_dialog();
+                            ui.memory_mut(|m| m.close_popup());
+                        }
+                        ui.separator();
+                        if icon_menu_item(ui, &self.icon_pack, UiIcon::Sliders, "Add Custom Language Extension...", palette.editor_fg, palette.text_muted, palette) {
+                            self.show_add_ext_form = !self.show_add_ext_form;
+                            ui.memory_mut(|m| m.close_popup());
+                        }
+                    },
+                );
                 if icon_btn(ui, &self.icon_pack, UiIcon::Refresh, "Reload Extensions", palette.text_muted, 13.0) {
                     self.extensions = ExtensionRegistry::load();
                     self.ext_status_msg = Some("Reloaded extensions.".to_string());
@@ -1462,7 +1538,7 @@ fn main() {\n\
         }
 
         ui.add_space(8.0);
-        // `⌄ Installed` header with rounded pill count badge (matching screenshot #2)
+        // Collapsible `Installed` header with rounded pill count badge
         let total_ext = self.extensions.extensions.len();
         ui.horizontal(|ui| {
             let (cr, _) = ui.allocate_exact_size(egui::vec2(14.0, 14.0), egui::Sense::hover());
@@ -1531,51 +1607,53 @@ fn main() {\n\
                         "SQL" => Some("file_type_sql.svg"),
                         _ => None,
                     };
-                    let mut gear_clicked = false;
-                    let row = ui.horizontal(|ui| {
-                        let svg_tex = svg_name.and_then(|n| self.icon_pack.get_svg(ui.ctx(), n));
-                        if let Some(tex) = svg_tex {
-                            ui.image((tex.id(), egui::vec2(32.0, 32.0)));
-                        } else {
-                            let (icon_r, _) = ui.allocate_exact_size(egui::vec2(34.0, 34.0), egui::Sense::hover());
-                            ui.painter().rect_filled(icon_r, CornerRadius::same(6), badge_col.linear_multiply(0.2));
-                            ui.painter().rect_stroke(icon_r, CornerRadius::same(6), Stroke::new(1.0, badge_col), egui::StrokeKind::Inside);
-                            ui.painter().text(
-                                icon_r.center(),
-                                egui::Align2::CENTER_CENTER,
-                                &ext.badge,
-                                FontId::new(11.0, FontFamily::Monospace),
-                                badge_col,
-                            );
+                    ui.horizontal(|ui| {
+                        let left_resp = ui
+                            .horizontal(|ui| {
+                                let svg_tex = svg_name.and_then(|n| self.icon_pack.get_svg(ui.ctx(), n));
+                                if let Some(tex) = svg_tex {
+                                    ui.image((tex.id(), egui::vec2(32.0, 32.0)));
+                                } else {
+                                    let (icon_r, _) = ui.allocate_exact_size(egui::vec2(34.0, 34.0), egui::Sense::hover());
+                                    ui.painter().rect_filled(icon_r, CornerRadius::same(6), badge_col.linear_multiply(0.2));
+                                    ui.painter().rect_stroke(icon_r, CornerRadius::same(6), Stroke::new(1.0, badge_col), egui::StrokeKind::Inside);
+                                    ui.painter().text(
+                                        icon_r.center(),
+                                        egui::Align2::CENTER_CENTER,
+                                        &ext.badge,
+                                        FontId::new(11.0, FontFamily::Monospace),
+                                        badge_col,
+                                    );
+                                }
+                                ui.add_space(4.0);
+                                ui.vertical(|ui| {
+                                    ui.spacing_mut().item_spacing.y = 1.0;
+                                    ui.label(RichText::new(&ext.name).strong().color(if ext.enabled {
+                                        palette.text_bright
+                                    } else {
+                                        palette.text_muted
+                                    }));
+                                    let desc: String = ext.description.chars().take(34).collect();
+                                    let desc_disp = if ext.description.len() > 34 {
+                                        format!("{}...", desc)
+                                    } else {
+                                        desc
+                                    };
+                                    ui.label(RichText::new(desc_disp).small().color(palette.text_muted));
+                                    ui.label(RichText::new(&ext.publisher).size(10.5).color(palette.text_muted));
+                                });
+                            })
+                            .response
+                            .interact(egui::Sense::click());
+                        if left_resp.clicked() {
+                            self.expanded_ext_id = if is_expanded { None } else { Some(ext.id.clone()) };
                         }
-                        ui.add_space(4.0);
-                        ui.vertical(|ui| {
-                            ui.spacing_mut().item_spacing.y = 1.0;
-                            ui.label(RichText::new(&ext.name).strong().color(if ext.enabled {
-                                palette.text_bright
-                            } else {
-                                palette.text_muted
-                            }));
-                            let desc: String = ext.description.chars().take(34).collect();
-                            let desc_disp = if ext.description.len() > 34 {
-                                format!("{}...", desc)
-                            } else {
-                                desc
-                            };
-                            ui.label(RichText::new(desc_disp).small().color(palette.text_muted));
-                            ui.label(RichText::new(&ext.publisher).size(10.5).color(palette.text_muted));
-                        });
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             if icon_btn(ui, &self.icon_pack, UiIcon::Settings, "Configure run command / enable", palette.text_muted, 13.0) {
-                                gear_clicked = true;
                                 self.expanded_ext_id = if is_expanded { None } else { Some(ext.id.clone()) };
                             }
                         });
                     });
-
-                    if !gear_clicked && row.response.interact(egui::Sense::click()).clicked() {
-                        self.expanded_ext_id = if is_expanded { None } else { Some(ext.id.clone()) };
-                    }
 
                     if is_expanded {
                         ui.indent(&ext.id, |ui| {
@@ -1614,11 +1692,14 @@ fn main() {\n\
     }
 
     fn render_llm_panel(&mut self, ctx: &egui::Context, palette: &ThemePalette) {
-        if !self.show_llm_panel {
+        if !self.settings.enable_llm_panel || !self.show_llm_panel {
             return;
         }
+        let mut llm = self.llm.take().unwrap_or_default();
         let active_name = self.tabs.get(self.active_tab).map(|t| t.title.clone());
         let active_content = self.tabs.get(self.active_tab).map(|t| t.content.clone());
+        let workspace_root = self.explorer.root.clone();
+        let mut pending_action = None;
 
         egui::SidePanel::right("llm_side_panel")
             .resizable(true)
@@ -1632,32 +1713,54 @@ fn main() {\n\
                     .stroke(Stroke::new(1.0, palette.border)),
             )
             .show(ctx, |ui| {
-                if let Some(action) = self.llm.render(
+                pending_action = llm.render(
                     ui,
                     palette,
                     &self.icon_pack,
                     &self.settings,
+                    workspace_root.as_deref(),
                     active_name.as_deref(),
                     active_content.as_deref(),
                     ctx,
-                ) {
-                    match action {
-                        LlmAction::OpenSettings => {
-                            self.show_settings_view = true;
-                        }
-                        LlmAction::InsertIntoEditor(code) => {
-                            if let Some(tab) = self.tabs.get_mut(self.active_tab) {
-                                if !tab.content.ends_with('\n') && !tab.content.is_empty() {
-                                    tab.content.push('\n');
-                                }
-                                tab.content.push_str(&code);
-                                tab.content.push('\n');
-                                self.set_toast("Inserted LLM snippet into active editor.");
-                            }
-                        }
+                );
+            });
+
+        self.llm = Some(llm);
+
+        if let Some(action) = pending_action {
+            match action {
+                LlmAction::OpenSettings => {
+                    self.show_settings_view = true;
+                    self.settings_category = SettingsCategory::Llm;
+                }
+                LlmAction::OpenFile(p) => {
+                    self.open_file(p);
+                }
+                LlmAction::SwitchProfile(id) => {
+                    if self.settings.activate_llm_profile(&id) {
+                        let m = self.settings.llm_model.clone();
+                        self.save_settings();
+                        self.set_toast(format!("Switched LLM to {}", m));
                     }
                 }
-            });
+                LlmAction::SwitchModel(m) => {
+                    self.settings.llm_model = m.clone();
+                    self.settings.sync_active_to_profile();
+                    self.save_settings();
+                    self.set_toast(format!("Model set to {}", m));
+                }
+                LlmAction::InsertIntoEditor(code) => {
+                    if let Some(tab) = self.tabs.get_mut(self.active_tab) {
+                        if !tab.content.ends_with('\n') && !tab.content.is_empty() {
+                            tab.content.push('\n');
+                        }
+                        tab.content.push_str(&code);
+                        tab.content.push('\n');
+                        self.set_toast("Inserted LLM snippet into active editor.");
+                    }
+                }
+            }
+        }
     }
 
     fn render_bottom_panel(&mut self, ctx: &egui::Context, palette: &ThemePalette) {
@@ -1683,77 +1786,124 @@ fn main() {\n\
                     .stroke(Stroke::new(1.0, palette.border)),
             )
             .show(ctx, |ui| {
-                // The terminal draws its own header
-                if self.bottom_tab == BottomTab::Output {
-                // Demo-style terminal tabs bar (`#1b1b1b`, active bottom blue line `#4aa5dc`)
-                egui::Frame::new()
-                    .fill(if palette.is_dark { egui::Color32::from_rgb(27, 27, 27) } else { palette.tab_inactive_bg })
-                    .inner_margin(egui::Margin::symmetric(14, 6))
-                    .stroke(Stroke::new(1.0, palette.border))
-                    .show(ui, |ui| {
-                        ui.horizontal(|ui| {
-                            ui.spacing_mut().item_spacing.x = 22.0;
-                            // Keep ONLY functional bottom panel tabs!
-                            for (lbl, tab_target) in [
-                                ("OUTPUT", BottomTab::Output),
-                                ("TERMINAL", BottomTab::Terminal),
-                            ] {
-                                let is_active = self.bottom_tab == tab_target;
-                                let resp = ui.add(
-                                    egui::Label::new(
-                                        RichText::new(lbl)
-                                            .size(11.0)
-                                            .color(if is_active {
-                                                palette.text_bright
-                                            } else {
-                                                palette.text_muted
-                                            }),
-                                    )
-                                    .sense(egui::Sense::click()),
+                // Single unified 35px header shared by BOTH OUTPUT and TERMINAL tabs
+                let header_bg = if palette.is_dark {
+                    egui::Color32::from_rgb(24, 24, 24)
+                } else {
+                    palette.tab_inactive_bg
+                };
+                let (header, _) = ui.allocate_exact_size(
+                    egui::vec2(ui.available_width(), 35.0),
+                    egui::Sense::hover(),
+                );
+                ui.painter().rect_filled(header, 0.0, header_bg);
+                ui.painter().hline(header.x_range(), header.top(), Stroke::new(1.0, palette.border));
+                ui.painter().hline(header.x_range(), header.bottom(), Stroke::new(1.0, palette.border));
+
+                let bar = header.shrink2(egui::vec2(12.0, 0.0));
+                ui.allocate_new_ui(egui::UiBuilder::new().max_rect(bar), |ui| {
+                    ui.horizontal_centered(|ui| {
+                        ui.spacing_mut().item_spacing.x = 22.0;
+                        for (lbl, tab_target) in [
+                            ("OUTPUT", BottomTab::Output),
+                            ("TERMINAL", BottomTab::Terminal),
+                        ] {
+                            let is_active = self.bottom_tab == tab_target;
+                            let resp = ui.add(
+                                egui::Label::new(
+                                    RichText::new(lbl).size(11.0).color(if is_active {
+                                        palette.text_bright
+                                    } else {
+                                        palette.text_muted
+                                    }),
+                                )
+                                .selectable(false)
+                                .sense(egui::Sense::click()),
+                            );
+                            if is_active {
+                                let r = resp.rect;
+                                ui.painter().hline(
+                                    (r.left() - 2.0)..=(r.right() + 2.0),
+                                    header.bottom() - 2.0,
+                                    Stroke::new(2.0, palette.accent),
                                 );
-                                if is_active {
-                                    let r = resp.rect;
-                                    ui.painter().line_segment(
-                                        [
-                                            egui::Pos2::new(r.left() - 2.0, r.bottom() + 6.0),
-                                            egui::Pos2::new(r.right() + 2.0, r.bottom() + 6.0),
-                                        ],
-                                        Stroke::new(2.0, egui::Color32::from_rgb(74, 165, 220)),
-                                    );
+                            }
+                            if resp.clicked() {
+                                self.bottom_tab = tab_target;
+                            }
+                        }
+
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            ui.spacing_mut().item_spacing.x = 4.0;
+                            if icon_btn(ui, &self.icon_pack, UiIcon::Close, "Close Panel (Ctrl+J)", palette.text_muted, 12.5) {
+                                self.show_bottom_panel = false;
+                            }
+                            let max_icon = if self.terminal.maximized {
+                                UiIcon::ChevronDown
+                            } else {
+                                UiIcon::ChevronUp
+                            };
+                            if icon_btn(ui, &self.icon_pack, max_icon, "Maximize / Restore Panel", palette.text_muted, 12.5) {
+                                self.terminal.maximized = !self.terminal.maximized;
+                            }
+                            match self.bottom_tab {
+                                BottomTab::Terminal => {
+                                    if icon_btn(ui, &self.icon_pack, UiIcon::Trash, "Kill Terminal", palette.text_muted, 12.5)
+                                        && self.terminal.has_sessions()
+                                    {
+                                        self.terminal.kill_active();
+                                    }
+                                    if icon_btn(ui, &self.icon_pack, UiIcon::Plus, "New Terminal", palette.text_muted, 12.5) {
+                                        self.terminal.new_session_in(
+                                            &self.settings.terminal_shell,
+                                            cwd.as_deref(),
+                                            ctx.clone(),
+                                        );
+                                    }
+                                    if let Some(name) = self.terminal.active_session_name() {
+                                        ui.add_space(4.0);
+                                        ui.colored_label(palette.editor_fg, name);
+                                        let (tr, _) = ui.allocate_exact_size(egui::vec2(14.0, 14.0), egui::Sense::hover());
+                                        paint_ui_icon(ui.painter(), tr.center(), UiIcon::Terminal, 6.2, palette.editor_fg);
+                                    }
                                 }
-                                if resp.clicked() {
-                                    self.bottom_tab = tab_target;
+                                BottomTab::Output => {
+                                    if icon_btn(ui, &self.icon_pack, UiIcon::Trash, "Clear Output", palette.text_muted, 12.5) {
+                                        self.runner.clear();
+                                    }
+                                    if icon_btn(ui, &self.icon_pack, UiIcon::Copy, "Copy Output", palette.text_muted, 12.5) {
+                                        ui.ctx().copy_text(self.runner.output_log.clone());
+                                    }
+                                    if self.runner.is_running {
+                                        if icon_btn(ui, &self.icon_pack, UiIcon::Stop, "Stop Process", palette.error, 12.5) {
+                                            self.runner.stop();
+                                        }
+                                        ui.spinner();
+                                    } else {
+                                        if icon_btn(ui, &self.icon_pack, UiIcon::Play, "Re-run Active File (F5)", palette.success, 12.5) {
+                                            self.run_active_file(ctx);
+                                        }
+                                        if let Some(code) = self.runner.last_exit_code {
+                                            let color = if code == 0 {
+                                                palette.success
+                                            } else {
+                                                palette.error
+                                            };
+                                            let elapsed = self.runner.last_elapsed_ms.unwrap_or(0);
+                                            ui.label(
+                                                RichText::new(format!("Exit {} ({}ms)", code, elapsed))
+                                                    .small()
+                                                    .color(color),
+                                            );
+                                        }
+                                    }
                                 }
                             }
-                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                ui.spacing_mut().item_spacing.x = 4.0;
-                                if icon_btn(ui, &self.icon_pack, UiIcon::Close, "Close Panel (Ctrl+J)", palette.text_muted, 13.0) {
-                                    self.show_bottom_panel = false;
-                                }
-                                let max_icon = if self.terminal.maximized {
-                                    UiIcon::ChevronDown
-                                } else {
-                                    UiIcon::ChevronUp
-                                };
-                                if icon_btn(ui, &self.icon_pack, max_icon, "Maximize / Restore Panel", palette.text_muted, 13.0) {
-                                    self.terminal.maximized = !self.terminal.maximized;
-                                }
-                                if icon_btn(ui, &self.icon_pack, UiIcon::Trash, "Clear Output", palette.text_muted, 13.0) {
-                                    self.runner.clear();
-                                }
-                                if icon_btn(ui, &self.icon_pack, UiIcon::Copy, "Copy Output", palette.text_muted, 13.0) {
-                                    ui.ctx().copy_text(self.runner.output_log.clone());
-                                }
-                            });
                         });
                     });
+                });
 
-                }
-
-                let pad = if self.bottom_tab == BottomTab::Terminal { 0 } else { 8 };
-                egui::Frame::new()
-                    .inner_margin(egui::Margin::same(pad))
-                    .show(ui, |ui| match self.bottom_tab {
+                match self.bottom_tab {
                     BottomTab::Terminal => {
                         self.terminal.render(
                             ui,
@@ -1766,55 +1916,23 @@ fn main() {\n\
                         );
                     }
                     BottomTab::Output => {
-                        ui.horizontal(|ui| {
-                            if self.runner.is_running {
-                                ui.spinner();
-                                ui.label(RichText::new("Running...").small().color(palette.warning));
-                                if icon_btn(ui, &self.icon_pack, UiIcon::Stop, "Stop process", palette.error, 13.0) {
-                                    self.runner.stop();
-                                }
-                            } else {
-                                if let Some(code) = self.runner.last_exit_code {
-                                    let color = if code == 0 {
-                                        palette.success
-                                    } else {
-                                        palette.error
-                                    };
-                                    let elapsed = self.runner.last_elapsed_ms.unwrap_or(0);
-                                    ui.label(
-                                        RichText::new(format!("Exit {} ({}ms)", code, elapsed))
-                                            .small()
-                                            .color(color),
-                                    );
-                                }
-                                if icon_btn(ui, &self.icon_pack, UiIcon::Play, "Re-run active file (F5)", palette.success, 13.0) {
-                                    self.run_active_file(ctx);
-                                }
-                            }
-                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                if icon_btn(ui, &self.icon_pack, UiIcon::Trash, "Clear Output", palette.text_muted, 13.0) {
-                                    self.runner.clear();
-                                }
-                                if icon_btn(ui, &self.icon_pack, UiIcon::Copy, "Copy Output", palette.text_muted, 13.0) {
-                                    ui.ctx().copy_text(self.runner.output_log.clone());
-                                }
-                            });
-                        });
-                        let out_h = (ui.available_height() - 18.0).max(24.0);
+                        let out_bg = if palette.is_dark {
+                            egui::Color32::from_rgb(24, 24, 24)
+                        } else {
+                            palette.editor_bg
+                        };
+                        let avail = ui.available_size();
                         egui::Frame::new()
-                            .fill(palette.editor_bg)
-                            .inner_margin(egui::Margin::same(8))
-                            .stroke(Stroke::new(1.0, palette.border))
-                            .corner_radius(CornerRadius::same(4))
+                            .fill(out_bg)
+                            .inner_margin(egui::Margin::symmetric(16, 8))
                             .show(ui, |ui| {
-                                ui.set_max_height(out_h);
+                                ui.set_min_size(egui::vec2((avail.x - 32.0).max(0.0), (avail.y - 16.0).max(0.0)));
                                 egui::ScrollArea::vertical()
                                     .id_salt("runner_output_scroll")
-                                    .max_height((out_h - 14.0).max(20.0))
                                     .stick_to_bottom(true)
-                                    .auto_shrink([false, true])
+                                    .auto_shrink([false, false])
                                     .show(ui, |ui| {
-                                        let font = FontId::new(13.0, FontFamily::Monospace);
+                                        let font = FontId::new(self.settings.terminal_font_size, FontFamily::Monospace);
                                         for line in self.runner.output_log.lines() {
                                             let color = classify_terminal_line_color(line, palette);
                                             ui.label(RichText::new(line).font(font.clone()).color(color));
@@ -1822,13 +1940,24 @@ fn main() {\n\
                                     });
                             });
                     }
-                });
+                }
             });
         if std::mem::take(&mut self.terminal.close_requested) {
             self.show_bottom_panel = false;
         }
         if std::mem::take(&mut self.terminal.output_requested) {
             self.bottom_tab = BottomTab::Output;
+        }
+        if let Some(url) = self.terminal.open_url_requested.take() {
+            if self.settings.enable_browser_panel {
+                let browser = self.browser.get_or_insert_with(WebPreviewPanel::default);
+                browser.navigate(&url, true, ctx.clone());
+                self.show_browser_panel = true;
+                self.show_settings_view = false;
+            } else {
+                let _ = Command::new("xdg-open").arg(&url).spawn();
+                self.set_toast(format!("Opened link externally: {}", url));
+            }
         }
     }
 
@@ -1920,7 +2049,7 @@ fn main() {\n\
     fn render_settings_view(&mut self, ui: &mut egui::Ui, palette: &ThemePalette, _ctx: &egui::Context) {
         let mut changed = false;
 
-        // Top blue-bordered full-width VS Code Search bar (matching screenshot #2)
+        // Full-width Settings search bar
         egui::Frame::new()
             .fill(palette.input_bg)
             .inner_margin(egui::Margin::symmetric(8, 5))
@@ -1977,7 +2106,7 @@ fn main() {\n\
             title.to_lowercase().contains(&search_q) || desc.to_lowercase().contains(&search_q)
         };
 
-        // Two-column flat borderless VS Code Settings layout (matching screenshot #2)
+        // Two-column flat Settings layout
         ui.horizontal_top(|ui| {
             // Left Categories tree (borderless!)
             ui.vertical(|ui| {
@@ -1991,35 +2120,42 @@ fn main() {\n\
                     (SettingsCategory::Llm, "LLM / API Key"),
                 ] {
                     let selected = self.settings_category == cat && search_q.is_empty();
-                    let resp = ui.horizontal(|ui| {
-                        let (cr, _) = ui.allocate_exact_size(egui::vec2(12.0, 14.0), egui::Sense::hover());
-                        if cat != SettingsCategory::All {
-                            paint_ui_icon(
-                                ui.painter(),
-                                cr.center(),
-                                UiIcon::ChevronRight,
-                                4.0,
-                                if selected { palette.text_bright } else { palette.text_muted },
-                            );
-                        }
-                        ui.add(
-                            egui::Label::new(
-                                RichText::new(label)
-                                    .strong()
-                                    .color(if selected {
-                                        palette.text_bright
-                                    } else {
-                                        palette.text_muted
-                                    }),
-                            )
-                            .sense(egui::Sense::click()),
+                    let (row_r, row_resp) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 24.0), egui::Sense::click());
+                    if selected {
+                        ui.painter().rect_filled(row_r, CornerRadius::same(4), palette.accent.linear_multiply(0.18));
+                    } else if row_resp.hovered() {
+                        ui.painter().rect_filled(row_r, CornerRadius::same(4), palette.hover_bg);
+                    }
+                    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(row_r).layout(egui::Layout::left_to_right(egui::Align::Center)));
+                    if cat != SettingsCategory::All {
+                        let (cr, _) = child.allocate_exact_size(egui::vec2(14.0, 14.0), egui::Sense::hover());
+                        paint_ui_icon(
+                            child.painter(),
+                            cr.center(),
+                            UiIcon::ChevronRight,
+                            4.0,
+                            if selected { palette.text_bright } else { palette.text_muted },
+                        );
+                    } else {
+                        child.add_space(14.0);
+                    }
+                    child.add(
+                        egui::Label::new(
+                            RichText::new(label)
+                                .strong()
+                                .color(if selected {
+                                    palette.text_bright
+                                } else {
+                                    palette.text_muted
+                                }),
                         )
-                    }).inner;
-                    if resp.clicked() {
+                        .selectable(false),
+                    );
+                    if row_resp.clicked() {
                         self.settings_category = cat;
                         self.settings_search.clear();
                     }
-                    ui.add_space(4.0);
+                    ui.add_space(2.0);
                 }
             });
 
@@ -2033,7 +2169,7 @@ fn main() {\n\
                 ],
                 Stroke::new(1.0, palette.border.linear_multiply(0.55)),
             );
-            ui.add_space(20.0);
+            ui.add_space(10.0);
 
             // Right flat borderless Settings stream — explicit ui.vertical prevents horizontal spillover!
             ui.vertical(|ui| {
@@ -2046,9 +2182,9 @@ fn main() {\n\
                             ui.set_max_width(720.0);
 
                     let section_hdr = |ui: &mut egui::Ui, text: &str| {
-                        ui.add_space(8.0);
-                        ui.label(RichText::new(text).size(20.0).strong().color(palette.text_bright));
-                        ui.add_space(6.0);
+                        ui.add_space(4.0);
+                        ui.label(RichText::new(text).size(18.0).strong().color(palette.text_bright));
+                        ui.add_space(2.0);
                     };
 
                     let setting_row =
@@ -2068,7 +2204,7 @@ fn main() {\n\
                             let mut hovered_row = false;
                             let row_frame = egui::Frame::new()
                                 .fill(egui::Color32::TRANSPARENT)
-                                .inner_margin(egui::Margin::symmetric(12, 10))
+                                .inner_margin(egui::Margin::symmetric(8, 5))
                                 .corner_radius(CornerRadius::same(4))
                                 .show(ui, |ui| {
                                     ui.set_width(ui.available_width());
@@ -2104,7 +2240,7 @@ fn main() {\n\
                                                 title_resp.on_hover_text(&setting_id);
                                             });
                                             ui.label(RichText::new(desc).color(palette.text_muted));
-                                            ui.add_space(6.0);
+                                            ui.add_space(3.0);
                                             ui.scope(|ui| {
                                                 ui.spacing_mut().interact_size.y = 26.0;
                                                 control(ui);
@@ -2119,9 +2255,9 @@ fn main() {\n\
                                     egui::Color32::from_rgba_unmultiplied(255, 255, 255, 9),
                                 );
                             }
-                            ui.add_space(4.0);
+                            ui.add_space(2.0);
                             ui.separator();
-                            ui.add_space(4.0);
+                            ui.add_space(2.0);
                         };
 
                     if show_cat(SettingsCategory::Appearance, self.settings_category) {
@@ -2131,53 +2267,26 @@ fn main() {\n\
                                 ui,
                                 "Workbench",
                                 "Color Theme",
-                                "Select a color theme used across the editor (all buttons share a regular uniform width).",
+                                "Select a color theme used across the editor.",
                                 &mut |ui| {
-                                    const THEME_BTN_SIZE: egui::Vec2 = egui::vec2(168.0, 26.0);
-                                    ui.horizontal_wrapped(|ui| {
-                                        ui.spacing_mut().item_spacing = egui::vec2(8.0, 8.0);
-                                        for &k in ThemeKind::all() {
-                                            let tp = ThemePalette::for_kind(k);
-                                            let selected = self.settings.theme == k;
-                                            let fill = if selected {
-                                                palette.accent.linear_multiply(0.22)
-                                            } else {
-                                                palette.card_bg
-                                            };
-                                            let stroke = if selected {
-                                                Stroke::new(1.5, palette.accent)
-                                            } else {
-                                                Stroke::new(1.0, palette.border)
-                                            };
-                                            let (rect, resp) = ui.allocate_exact_size(THEME_BTN_SIZE, egui::Sense::click());
-                                            let bg = if resp.hovered() && !selected {
-                                                palette.hover_bg
-                                            } else {
-                                                fill
-                                            };
-                                            ui.painter().rect_filled(rect, CornerRadius::same(4), bg);
-                                            ui.painter().rect_stroke(rect, CornerRadius::same(4), stroke, egui::StrokeKind::Inside);
-
-                                            // Color swatch on left + regular label
-                                            let sw = egui::Rect::from_center_size(
-                                                egui::Pos2::new(rect.left() + 14.0, rect.center().y),
-                                                egui::vec2(12.0, 12.0),
-                                            );
-                                            ui.painter().rect_filled(sw, CornerRadius::same(2), tp.editor_bg);
-                                            ui.painter().rect_stroke(sw, CornerRadius::same(2), Stroke::new(1.2, tp.accent), egui::StrokeKind::Inside);
-                                            ui.painter().text(
-                                                egui::Pos2::new(rect.left() + 26.0, rect.center().y),
-                                                egui::Align2::LEFT_CENTER,
-                                                k.short_name(),
-                                                FontId::proportional(13.0),
-                                                if selected { palette.text_bright } else { palette.editor_fg },
-                                            );
-                                            if resp.clicked() {
-                                                self.settings.theme = k;
-                                                changed = true;
+                                    egui::ComboBox::from_id_salt("settings_color_theme_combo")
+                                        .width(240.0)
+                                        .selected_text(self.settings.theme.label())
+                                        .show_ui(ui, |ui| {
+                                            for &k in ThemeKind::all() {
+                                                let tp = ThemePalette::for_kind(k);
+                                                let selected = self.settings.theme == k;
+                                                ui.horizontal(|ui| {
+                                                    let (sw, _) = ui.allocate_exact_size(egui::vec2(12.0, 12.0), egui::Sense::hover());
+                                                    ui.painter().rect_filled(sw, CornerRadius::same(2), tp.editor_bg);
+                                                    ui.painter().rect_stroke(sw, CornerRadius::same(2), Stroke::new(1.2, tp.accent), egui::StrokeKind::Inside);
+                                                    if ui.selectable_label(selected, k.label()).clicked() {
+                                                        self.settings.theme = k;
+                                                        changed = true;
+                                                    }
+                                                });
                                             }
-                                        }
-                                    });
+                                        });
                                 },
                             );
                         }
@@ -2227,6 +2336,28 @@ fn main() {\n\
                                             changed = true;
                                         }
                                     });
+                                },
+                            );
+                        }
+                        if row_matches("Enable In-Editor Browser Preview", "web link html reader lightweight resource") {
+                            setting_row(
+                                ui,
+                                "Workbench",
+                                "Enable In-Editor Browser Preview",
+                                "Lightweight pure-Rust web/link reader panel (zero Chromium overhead). When off, it is completely unloaded to save RAM and CPU.",
+                                &mut |ui| {
+                                    if ui
+                                        .checkbox(&mut self.settings.enable_browser_panel, "Enable lightweight in-editor browser preview")
+                                        .changed()
+                                    {
+                                        if self.settings.enable_browser_panel {
+                                            self.browser.get_or_insert_with(WebPreviewPanel::default);
+                                        } else {
+                                            self.browser = None;
+                                            self.show_browser_panel = false;
+                                        }
+                                        changed = true;
+                                    }
                                 },
                             );
                         }
@@ -2391,16 +2522,176 @@ fn main() {\n\
                     }
 
                     if show_cat(SettingsCategory::Llm, self.settings_category) {
-                        section_hdr(ui, "LLM Agent / API Key");
-                        if row_matches("Provider", "OpenAI Anthropic Gemini Ollama") {
+                        section_hdr(ui, "LLM & Agentic Models");
+                        if row_matches("Enable LLM Agent Panel Resource", "Disable removes panel completely to save memory") {
                             setting_row(
                                 ui,
                                 "LLM",
-                                "Provider",
-                                "Select which AI API backend powers the right assistant panel.",
+                                "Enable LLM & Agent Panel",
+                                "When off, the LLM/Agent panel is completely removed and unloaded from memory until switched on.",
+                                &mut |ui| {
+                                    if ui
+                                        .checkbox(&mut self.settings.enable_llm_panel, "Enable LLM & Agent Assistant Panel")
+                                        .changed()
+                                    {
+                                        if self.settings.enable_llm_panel {
+                                            self.llm.get_or_insert_with(LlmPanel::default);
+                                            self.show_llm_panel = true;
+                                        } else {
+                                            if let Some(llm) = self.llm.as_mut() {
+                                                llm.stop_agent();
+                                            }
+                                            self.llm = None;
+                                            self.show_llm_panel = false;
+                                        }
+                                        changed = true;
+                                    }
+                                },
+                            );
+                        }
+                        if self.settings.enable_llm_panel && row_matches("Profiles Multiple Models API Key Switch", "Configure multiple LLM and agentic model profiles") {
+                            setting_row(
+                                ui,
+                                "LLM",
+                                "Configured Models & Profiles",
+                                "Save multiple LLMs with independent API keys and switch instantly inside Settings or the Agent panel.",
+                                &mut |ui| {
+                                    ui.vertical(|ui| {
+                                        let mut activate_id: Option<String> = None;
+                                        let mut delete_id: Option<String> = None;
+                                        let can_delete = self.settings.llm_profiles.len() > 1;
+                                        for prof in &self.settings.llm_profiles {
+                                            let is_active = prof.id == self.settings.active_llm_profile_id;
+                                            let stroke = if is_active {
+                                                Stroke::new(1.2, palette.accent)
+                                            } else {
+                                                Stroke::new(1.0, palette.border)
+                                            };
+                                            egui::Frame::new()
+                                                .fill(if is_active { palette.accent.linear_multiply(0.10) } else { palette.card_bg })
+                                                .stroke(stroke)
+                                                .inner_margin(egui::Margin::symmetric(10, 6))
+                                                .corner_radius(CornerRadius::same(4))
+                                                .show(ui, |ui| {
+                                                    ui.set_width((ui.available_width() - 8.0).min(540.0));
+                                                    ui.horizontal(|ui| {
+                                                        ui.vertical(|ui| {
+                                                            ui.label(RichText::new(&prof.name).strong().color(palette.text_bright));
+                                                            let key_status = if prof.provider == LlmProvider::Ollama {
+                                                                "Local (no key needed)"
+                                                            } else if prof.api_key.trim().is_empty() {
+                                                                "API key not set"
+                                                            } else {
+                                                                "API key saved"
+                                                            };
+                                                            ui.label(
+                                                                RichText::new(format!("{} • {} • {}", prof.provider.label(), prof.model, key_status))
+                                                                    .small()
+                                                                    .color(palette.text_muted),
+                                                            );
+                                                        });
+                                                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                                            if can_delete && icon_btn(ui, &self.icon_pack, UiIcon::Trash, "Delete profile", palette.error, 13.0) {
+                                                                delete_id = Some(prof.id.clone());
+                                                            }
+                                                            let btn_lbl = if is_active { "Active" } else { "Use" };
+                                                            let mut b = egui::Button::new(
+                                                                RichText::new(btn_lbl).color(if is_active { egui::Color32::WHITE } else { palette.text_bright }),
+                                                            )
+                                                            .corner_radius(CornerRadius::same(4));
+                                                            if is_active {
+                                                                b = b.fill(palette.accent);
+                                                            }
+                                                            if ui.add_sized([72.0, 26.0], b).clicked() && !is_active {
+                                                                activate_id = Some(prof.id.clone());
+                                                            }
+                                                        });
+                                                    });
+                                                });
+                                            ui.add_space(4.0);
+                                        }
+                                        if let Some(id) = activate_id {
+                                            if self.settings.activate_llm_profile(&id) {
+                                                changed = true;
+                                            }
+                                        }
+                                        if let Some(id) = delete_id {
+                                            self.settings.remove_llm_profile(&id);
+                                            changed = true;
+                                        }
+
+                                        ui.add_space(4.0);
+                                        let toggle_lbl = if self.show_add_llm_profile {
+                                            "Cancel New Profile"
+                                        } else {
+                                            "Add LLM / Agent Profile"
+                                        };
+                                        if ui.add_sized([172.0, 26.0], egui::Button::new(toggle_lbl)).clicked() {
+                                            self.show_add_llm_profile = !self.show_add_llm_profile;
+                                        }
+
+                                        if self.show_add_llm_profile {
+                                            ui.add_space(6.0);
+                                            egui::Frame::new()
+                                                .fill(palette.panel_bg)
+                                                .stroke(Stroke::new(1.0, palette.border))
+                                                .inner_margin(egui::Margin::same(10))
+                                                .corner_radius(CornerRadius::same(6))
+                                                .show(ui, |ui| {
+                                                    ui.set_width((ui.available_width() - 8.0).min(520.0));
+                                                    ui.label(RichText::new("New LLM / Agentic Model Profile").strong());
+                                                    ui.add_space(4.0);
+                                                    ui.add(egui::TextEdit::singleline(&mut self.new_llm_name).hint_text("Profile name (e.g. Gemini 2.5 Pro Agent)").desired_width(280.0));
+                                                    egui::ComboBox::from_id_salt("new_profile_provider")
+                                                        .width(260.0)
+                                                        .selected_text(self.new_llm_provider.label())
+                                                        .show_ui(ui, |ui| {
+                                                            for p in LlmProvider::all() {
+                                                                if ui.selectable_value(&mut self.new_llm_provider, *p, p.label()).changed() {
+                                                                    self.new_llm_base_url = p.default_base_url().to_string();
+                                                                    self.new_llm_model = p.default_model().to_string();
+                                                                }
+                                                            }
+                                                        });
+                                                    ui.add(egui::TextEdit::singleline(&mut self.new_llm_model).hint_text("Model ID").desired_width(280.0));
+                                                    ui.horizontal_wrapped(|ui| {
+                                                        for &preset in self.new_llm_provider.preset_models() {
+                                                            if ui.add_sized([156.0, 24.0], egui::Button::new(RichText::new(preset).small())).clicked() {
+                                                                self.new_llm_model = preset.to_string();
+                                                            }
+                                                        }
+                                                    });
+                                                    ui.add(egui::TextEdit::singleline(&mut self.new_llm_api_key).password(true).hint_text("API Key (sk-... / AIza...)").desired_width(320.0));
+                                                    ui.add(egui::TextEdit::singleline(&mut self.new_llm_base_url).hint_text("Endpoint URL").desired_width(380.0));
+                                                    ui.add_space(4.0);
+                                                    if ui.add_sized([120.0, 26.0], egui::Button::new(RichText::new("Save Profile").color(egui::Color32::WHITE)).fill(palette.accent)).clicked() {
+                                                        let name = std::mem::take(&mut self.new_llm_name);
+                                                        let key = std::mem::take(&mut self.new_llm_api_key);
+                                                        self.settings.add_llm_profile(
+                                                            name,
+                                                            self.new_llm_provider,
+                                                            key,
+                                                            self.new_llm_base_url.clone(),
+                                                            self.new_llm_model.clone(),
+                                                        );
+                                                        self.show_add_llm_profile = false;
+                                                        changed = true;
+                                                    }
+                                                });
+                                        }
+                                    });
+                                },
+                            );
+                        }
+                        if self.settings.enable_llm_panel && row_matches("Provider", "OpenAI Anthropic Gemini Ollama") {
+                            setting_row(
+                                ui,
+                                "LLM",
+                                "Active Provider",
+                                "Select which AI backend the currently active profile uses.",
                                 &mut |ui| {
                                     egui::ComboBox::from_id_salt("settings_llm_provider")
-                                        .width(240.0)
+                                        .width(260.0)
                                         .selected_text(self.settings.llm_provider.label())
                                         .show_ui(ui, |ui| {
                                             for p in LlmProvider::all() {
@@ -2410,6 +2701,7 @@ fn main() {\n\
                                                 {
                                                     self.settings.llm_base_url = p.default_base_url().to_string();
                                                     self.settings.llm_model = p.default_model().to_string();
+                                                    self.settings.sync_active_to_profile();
                                                     changed = true;
                                                 }
                                             }
@@ -2417,15 +2709,15 @@ fn main() {\n\
                                 },
                             );
                         }
-                        if row_matches("API Key", "Secret key for LLM agent") {
+                        if self.settings.enable_llm_panel && row_matches("API Key", "Secret key for LLM agent") {
                             setting_row(
                                 ui,
                                 "LLM",
-                                "API Key",
-                                "Stored locally in settings.json. Leave blank for local Ollama.",
+                                "Active API Key",
+                                "Saved locally per profile in settings.json. Leave blank for local Ollama.",
                                 &mut |ui| {
                                     ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                                        changed |= ui
+                                        if ui
                                             .add(
                                                 egui::TextEdit::singleline(&mut self.settings.llm_api_key)
                                                     .password(!self.settings_show_api_key)
@@ -2433,7 +2725,11 @@ fn main() {\n\
                                                     .min_size(egui::vec2(320.0, 26.0))
                                                     .hint_text("sk-... / AIza..."),
                                             )
-                                            .changed();
+                                            .changed()
+                                        {
+                                            self.settings.sync_active_to_profile();
+                                            changed = true;
+                                        }
                                         if ui
                                             .add_sized(
                                                 [72.0, 26.0],
@@ -2451,33 +2747,63 @@ fn main() {\n\
                                 },
                             );
                         }
-                        if row_matches("Model", "gpt-4o-mini claude gemini llama") {
+                        if self.settings.enable_llm_panel && row_matches("Model", "gpt-4o-mini claude gemini llama") {
                             setting_row(
                                 ui,
                                 "LLM",
-                                "Model Name",
-                                "Model identifier sent with each assistant request.",
+                                "Active Model Name",
+                                "Pick a preset agentic/chat model or type any custom model ID.",
                                 &mut |ui| {
-                                    changed |= ui
-                                        .add(egui::TextEdit::singleline(&mut self.settings.llm_model).desired_width(260.0))
-                                        .changed();
+                                    ui.vertical(|ui| {
+                                        if ui
+                                            .add(egui::TextEdit::singleline(&mut self.settings.llm_model).desired_width(260.0))
+                                            .changed()
+                                        {
+                                            self.settings.sync_active_to_profile();
+                                            changed = true;
+                                        }
+                                        ui.add_space(4.0);
+                                        ui.horizontal_wrapped(|ui| {
+                                            for &preset in self.settings.llm_provider.preset_models() {
+                                                let active_m = self.settings.llm_model == preset;
+                                                let mut b = egui::Button::new(
+                                                    RichText::new(preset)
+                                                        .small()
+                                                        .color(if active_m { egui::Color32::WHITE } else { palette.editor_fg }),
+                                                )
+                                                .corner_radius(CornerRadius::same(4));
+                                                if active_m {
+                                                    b = b.fill(palette.accent);
+                                                }
+                                                if ui.add_sized([168.0, 26.0], b).clicked() {
+                                                    self.settings.llm_model = preset.to_string();
+                                                    self.settings.sync_active_to_profile();
+                                                    changed = true;
+                                                }
+                                            }
+                                        });
+                                    });
                                 },
                             );
                         }
-                        if row_matches("Endpoint URL", "API base url") {
+                        if self.settings.enable_llm_panel && row_matches("Endpoint URL", "API base url") {
                             setting_row(
                                 ui,
                                 "LLM",
                                 "Endpoint URL",
-                                "Full chat completions / messages endpoint URL.",
+                                "Full chat completions / messages / Gemini models endpoint URL.",
                                 &mut |ui| {
-                                    changed |= ui
+                                    if ui
                                         .add(egui::TextEdit::singleline(&mut self.settings.llm_base_url).desired_width(380.0))
-                                        .changed();
+                                        .changed()
+                                    {
+                                        self.settings.sync_active_to_profile();
+                                        changed = true;
+                                    }
                                 },
                             );
                         }
-                        if row_matches("Temperature Max Tokens", "sampling parameters") {
+                        if self.settings.enable_llm_panel && row_matches("Temperature Max Tokens", "sampling parameters") {
                             setting_row(
                                 ui,
                                 "LLM",
@@ -2515,7 +2841,7 @@ fn main() {\n\
                     .inner_margin(egui::Margin::same(0)),
             )
             .show(ctx, |ui| {
-                // Flush VS Code Tab Bar (matching screenshot #3)
+                // Editor tab bar
                 egui::Frame::new()
                     .fill(palette.tab_inactive_bg)
                     .inner_margin(egui::Margin::ZERO)
@@ -2543,38 +2869,49 @@ fn main() {\n\
                                                 palette.tab_inactive_bg
                                             };
 
-                                            let mut tab_close_clicked = false;
                                             let inner = egui::Frame::new()
                                                 .fill(tab_bg)
                                                 .inner_margin(egui::Margin::symmetric(10, 7))
                                                 .show(ui, |ui| {
                                                     ui.horizontal(|ui| {
                                                         ui.spacing_mut().item_spacing.x = 6.0;
-                                                        if let Some(p) = &tab.path {
-                                                            draw_tree_icon_with_pack(
-                                                                ui,
-                                                                &self.icon_pack,
-                                                                p,
-                                                                false,
-                                                                self.settings.icon_theme,
-                                                                palette,
-                                                            );
+                                                        // Keep clickable tab label separate from Close X so X always closes on 1st click
+                                                        let tab_body_resp = ui
+                                                            .horizontal(|ui| {
+                                                                ui.spacing_mut().item_spacing.x = 6.0;
+                                                                if let Some(p) = &tab.path {
+                                                                    draw_tree_icon_with_pack(
+                                                                        ui,
+                                                                        &self.icon_pack,
+                                                                        p,
+                                                                        false,
+                                                                        self.settings.icon_theme,
+                                                                        palette,
+                                                                    );
+                                                                }
+                                                                if is_dirty {
+                                                                    let (dr, _) = ui.allocate_exact_size(egui::vec2(8.0, 12.0), egui::Sense::hover());
+                                                                    ui.painter().circle_filled(dr.center(), 3.2, palette.accent);
+                                                                }
+                                                                ui.add(
+                                                                    egui::Label::new(
+                                                                        RichText::new(&tab.title)
+                                                                            .color(if is_active {
+                                                                                palette.text_bright
+                                                                            } else {
+                                                                                palette.text_muted
+                                                                            }),
+                                                                    )
+                                                                    .selectable(false),
+                                                                );
+                                                            })
+                                                            .response
+                                                            .interact(egui::Sense::click());
+                                                        if tab_body_resp.clicked() {
+                                                            self.active_tab = idx;
+                                                            self.show_settings_view = false;
+                                                            self.show_browser_panel = false;
                                                         }
-                                                        if is_dirty {
-                                                            let (dr, _) = ui.allocate_exact_size(egui::vec2(8.0, 12.0), egui::Sense::hover());
-                                                            ui.painter().circle_filled(dr.center(), 3.2, palette.accent);
-                                                        }
-                                                        ui.add(
-                                                            egui::Label::new(
-                                                                RichText::new(&tab.title)
-                                                                    .color(if is_active {
-                                                                        palette.text_bright
-                                                                    } else {
-                                                                        palette.text_muted
-                                                                    }),
-                                                            )
-                                                            .selectable(false),
-                                                        );
                                                         if icon_btn(
                                                             ui,
                                                             &self.icon_pack,
@@ -2588,18 +2925,13 @@ fn main() {\n\
                                                             10.5,
                                                         ) {
                                                             close_idx = Some(idx);
-                                                            tab_close_clicked = true;
                                                         }
-                                                    });
+                                                        tab_body_resp
+                                                    })
+                                                    .inner
                                                 });
 
-                                            let tab_resp = inner.response.interact(egui::Sense::click());
-                                            if !tab_close_clicked && tab_resp.clicked() {
-                                                self.active_tab = idx;
-                                                self.show_settings_view = false;
-                                            }
-
-                                            let rect = tab_resp.rect;
+                                            let rect = inner.response.rect;
                                             // Hairline right divider between tabs
                                             ui.painter().line_segment(
                                                 [
@@ -2619,7 +2951,7 @@ fn main() {\n\
                                             }
 
                                             let tab_path = tab.path.clone();
-                                            tab_resp.context_menu(|ui| {
+                                            inner.inner.context_menu(|ui| {
                                                 apply_menu_popup_visuals(ui, palette);
                                                 if icon_menu_item(ui, &self.icon_pack, UiIcon::Close, "Close Tab (Ctrl+W)", palette.editor_fg, palette.text_muted, palette) {
                                                     close_idx = Some(idx);
@@ -2660,7 +2992,7 @@ fn main() {\n\
                                             });
                                         }
 
-                                        // Settings Tab shown flush alongside file tabs (matching screenshot #3)
+                                        // Settings tab shown alongside file tabs
                                         if self.show_settings_view {
                                             let st_inner = egui::Frame::new()
                                                 .fill(palette.tab_active_bg)
@@ -2691,6 +3023,68 @@ fn main() {\n\
                                                 ],
                                                 Stroke::new(2.0, palette.accent),
                                             );
+                                        }
+
+                                        if self.settings.enable_browser_panel {
+                                            if let Some(browser) = self.browser.as_ref().filter(|b| b.is_open_tab) {
+                                                let br_active = self.show_browser_panel && !self.show_settings_view;
+                                                let br_title = browser.tab_title();
+                                                let mut close_br_tab = false;
+                                                let br_inner = egui::Frame::new()
+                                                    .fill(if br_active { palette.tab_active_bg } else { palette.tab_inactive_bg })
+                                                    .inner_margin(egui::Margin::symmetric(12, 6))
+                                                    .show(ui, |ui| {
+                                                        ui.horizontal(|ui| {
+                                                            ui.spacing_mut().item_spacing.x = 6.0;
+                                                            let lbl_resp = ui
+                                                                .label(
+                                                                    RichText::new(br_title).color(if br_active {
+                                                                        palette.text_bright
+                                                                    } else {
+                                                                        palette.text_muted
+                                                                    }),
+                                                                )
+                                                                .interact(egui::Sense::click());
+                                                            if lbl_resp.clicked() {
+                                                                self.show_browser_panel = true;
+                                                                self.show_settings_view = false;
+                                                            }
+                                                            if icon_btn(
+                                                                ui,
+                                                                &self.icon_pack,
+                                                                UiIcon::Close,
+                                                                "Close Browser Tab",
+                                                                if br_active { palette.text_bright } else { palette.text_muted },
+                                                                10.5,
+                                                            ) {
+                                                                close_br_tab = true;
+                                                            }
+                                                        });
+                                                    });
+                                                let brect = br_inner.response.rect;
+                                                ui.painter().line_segment(
+                                                    [
+                                                        egui::Pos2::new(brect.right(), brect.top()),
+                                                        egui::Pos2::new(brect.right(), brect.bottom()),
+                                                    ],
+                                                    Stroke::new(1.0, palette.tab_border),
+                                                );
+                                                if br_active {
+                                                    ui.painter().line_segment(
+                                                        [
+                                                            egui::Pos2::new(brect.left(), brect.top() + 1.0),
+                                                            egui::Pos2::new(brect.right(), brect.top() + 1.0),
+                                                        ],
+                                                        Stroke::new(2.0, palette.accent),
+                                                    );
+                                                }
+                                                if close_br_tab {
+                                                    self.show_browser_panel = false;
+                                                    if let Some(b) = self.browser.as_mut() {
+                                                        b.is_open_tab = false;
+                                                    }
+                                                }
+                                            }
                                         }
 
                                         ui.add_space(4.0);
@@ -2791,6 +3185,21 @@ fn main() {\n\
                     egui::Frame::new()
                         .inner_margin(egui::Margin::same(16))
                         .show(ui, |ui| self.render_settings_view(ui, palette, ctx));
+                    return;
+                }
+
+                if self.settings.enable_browser_panel && self.show_browser_panel {
+                    let mut close_br = false;
+                    if let Some(mut browser) = self.browser.take() {
+                        close_br = browser.render_page(ui, palette, &self.icon_pack, ctx);
+                        if close_br {
+                            browser.is_open_tab = false;
+                        }
+                        self.browser = Some(browser);
+                    }
+                    if close_br {
+                        self.show_browser_panel = false;
+                    }
                     return;
                 }
 
@@ -3092,6 +3501,92 @@ fn main() {\n\
                                     ctx.memory_mut(|m| m.request_focus(editor_id));
                                 }
 
+                                // Intercept Tab / Shift+Tab BEFORE TextEdit so egui never inserts raw '\t'
+                                if ctx.memory(|m| m.has_focus(editor_id)) {
+                                    let mut tab_pressed = false;
+                                    let mut shift_tab = false;
+                                    ctx.input_mut(|i| {
+                                        let has_plain_tab = i.events.iter().any(|ev| {
+                                            matches!(
+                                                ev,
+                                                egui::Event::Key {
+                                                    key: egui::Key::Tab,
+                                                    pressed: true,
+                                                    modifiers,
+                                                    ..
+                                                } if !modifiers.ctrl && !modifiers.alt && !modifiers.command
+                                            )
+                                        });
+                                        if has_plain_tab {
+                                            tab_pressed = true;
+                                            shift_tab = i.modifiers.shift;
+                                            i.consume_key(egui::Modifiers::NONE, egui::Key::Tab);
+                                            i.consume_key(egui::Modifiers::SHIFT, egui::Key::Tab);
+                                            i.events.retain(|ev| {
+                                                !matches!(
+                                                    ev,
+                                                    egui::Event::Key {
+                                                        key: egui::Key::Tab,
+                                                        pressed: true,
+                                                        ..
+                                                    }
+                                                )
+                                            });
+                                        }
+                                    });
+                                    if tab_pressed {
+                                        let tab_size = self.settings.tab_size;
+                                        let use_spaces = self.settings.use_spaces;
+                                        let mut state = egui::TextEdit::load_state(ctx, editor_id)
+                                            .unwrap_or_default();
+                                        let (lo, hi) = if let Some(cr) = state.cursor.char_range() {
+                                            (cr.secondary.index, cr.primary.index)
+                                        } else {
+                                            (0, 0)
+                                        };
+                                        let lo_byte = char_idx_to_byte_idx(&tab.content, lo.min(hi));
+                                        let hi_byte = char_idx_to_byte_idx(&tab.content, lo.max(hi));
+                                        let is_multiline_sel = lo != hi && tab.content[lo_byte..hi_byte].contains('\n');
+                                        if is_multiline_sel {
+                                            let (new_sec, new_pri) = if shift_tab {
+                                                dedent_lines_in_range(&mut tab.content, lo, hi, tab_size)
+                                            } else {
+                                                indent_lines_in_range(&mut tab.content, lo, hi, tab_size, use_spaces)
+                                            };
+                                            state.cursor.set_char_range(Some(egui::text::CCursorRange::two(
+                                                egui::text::CCursor::new(new_sec),
+                                                egui::text::CCursor::new(new_pri),
+                                            )));
+                                        } else {
+                                            let cur = hi;
+                                            let prefix = current_word_prefix(&tab.content, cur);
+                                            if !shift_tab && !self.cached_suggestions.is_empty() && prefix.len() >= 2 {
+                                                let chosen = self.cached_suggestions[0].clone();
+                                                let byte_idx = char_idx_to_byte_idx(&tab.content, cur);
+                                                let start_byte = byte_idx.saturating_sub(prefix.len());
+                                                tab.content.replace_range(start_byte..byte_idx, &chosen);
+                                                let new_idx = cur - prefix.chars().count() + chosen.chars().count();
+                                                state.cursor.set_char_range(Some(egui::text::CCursorRange::one(
+                                                    egui::text::CCursor::new(new_idx),
+                                                )));
+                                                self.cached_suggestions.clear();
+                                            } else if shift_tab {
+                                                let (_, new_cur) = dedent_lines_in_range(&mut tab.content, cur, cur, tab_size);
+                                                state.cursor.set_char_range(Some(egui::text::CCursorRange::one(
+                                                    egui::text::CCursor::new(new_cur),
+                                                )));
+                                            } else {
+                                                let new_cur = insert_tab_at_cursor(&mut tab.content, cur, tab_size, use_spaces);
+                                                state.cursor.set_char_range(Some(egui::text::CCursorRange::one(
+                                                    egui::text::CCursor::new(new_cur),
+                                                )));
+                                            }
+                                        }
+                                        state.store(ctx, editor_id);
+                                        self.last_edit_at = Some(Instant::now());
+                                    }
+                                }
+
                                 let output = egui::TextEdit::multiline(&mut tab.content)
                                     .id(editor_id)
                                     .font(font_id.clone())
@@ -3162,134 +3657,71 @@ fn main() {\n\
                                         self.cached_suggestions.clear();
                                     }
 
-                                    // Smart Tab indent, Auto-Indent on Enter, Auto-Close Brackets & Quotes, Pair-Backspace
+                                    // Auto-Indent on Enter (+ split `{|}`), Auto-Close Brackets & Quotes, Closing Brace Auto-Dedent
                                     if output.response.has_focus() {
                                         let tab_size = self.settings.tab_size;
-                                        let mut typed_open: Option<char> = None;
+                                        let use_spaces = self.settings.use_spaces;
+                                        let mut typed_ch: Option<char> = None;
                                         let mut pressed_enter = false;
-                                        let mut pressed_tab = false;
-                                        let mut shift_held = false;
-                                        let mut pressed_backspace = false;
                                         ui.input(|i| {
-                                            shift_held = i.modifiers.shift;
                                             for ev in &i.events {
                                                 match ev {
                                                     egui::Event::Text(t) if t.chars().count() == 1 => {
-                                                        if let Some(ch) = t.chars().next() {
-                                                            if matching_closer(ch).is_some() {
-                                                                typed_open = Some(ch);
-                                                            }
-                                                        }
+                                                        typed_ch = t.chars().next();
                                                     }
                                                     egui::Event::Key {
                                                         key: egui::Key::Enter,
                                                         pressed: true,
+                                                        modifiers,
                                                         ..
-                                                    } => pressed_enter = true,
-                                                    egui::Event::Key {
-                                                        key: egui::Key::Tab,
-                                                        pressed: true,
-                                                        ..
-                                                    } => pressed_tab = true,
-                                                    egui::Event::Key {
-                                                        key: egui::Key::Backspace,
-                                                        pressed: true,
-                                                        ..
-                                                    } => pressed_backspace = true,
+                                                    } if !modifiers.ctrl && !modifiers.alt && !modifiers.command => {
+                                                        pressed_enter = true;
+                                                    }
                                                     _ => {}
                                                 }
                                             }
                                         });
 
                                         let byte_idx = char_idx_to_byte_idx(&tab.content, idx);
-                                        if pressed_tab && !self.cached_suggestions.is_empty() && !shift_held {
-                                            // Accept top autocomplete suggestion on Tab
-                                            let chosen = self.cached_suggestions[0].clone();
-                                            let start_byte = byte_idx.saturating_sub(prefix.len());
-                                            tab.content.replace_range(start_byte..byte_idx, &chosen);
-                                            let new_char_idx = idx - prefix.chars().count() + chosen.chars().count();
-                                            let mut state = output.state;
-                                            state.cursor.set_char_range(Some(
-                                                egui::text::CCursorRange::one(egui::text::CCursor::new(new_char_idx)),
-                                            ));
-                                            state.store(ctx, editor_id);
-                                            self.cached_suggestions.clear();
-                                        } else if pressed_tab {
-                                            if shift_held {
-                                                let line_start = tab.content[..byte_idx]
-                                                    .rfind('\n')
-                                                    .map(|p| p + 1)
-                                                    .unwrap_or(0);
-                                                let spaces: usize = tab.content[line_start..]
-                                                    .chars()
-                                                    .take(tab_size)
-                                                    .take_while(|c| *c == ' ')
-                                                    .count();
-                                                if spaces > 0 {
-                                                    tab.content.drain(line_start..line_start + spaces);
-                                                    let new_idx = idx.saturating_sub(spaces);
+                                        if let Some(ch) = typed_ch {
+                                            let is_closing = matches!(ch, ')' | ']' | '}' | '"' | '\'' | '`');
+                                            let next_ch = tab.content[byte_idx..].chars().next();
+                                            if is_closing && next_ch == Some(ch) && idx > 0 {
+                                                // Overtype existing closing delimiter instead of duplicating
+                                                let prev_byte = char_idx_to_byte_idx(&tab.content, idx - 1);
+                                                if tab.content[prev_byte..byte_idx].chars().next() == Some(ch) {
+                                                    tab.content.remove(byte_idx);
+                                                }
+                                            } else if matches!(ch, '}' | ']' | ')') {
+                                                if let Some(new_idx) = try_auto_dedent_closing(&mut tab.content, idx, tab_size) {
                                                     let mut state = output.state;
                                                     state.cursor.set_char_range(Some(
                                                         egui::text::CCursorRange::one(egui::text::CCursor::new(new_idx)),
                                                     ));
                                                     state.store(ctx, editor_id);
                                                 }
-                                            } else {
-                                                let indent_str = " ".repeat(tab_size);
-                                                tab.content.insert_str(byte_idx, &indent_str);
-                                                let mut state = output.state;
-                                                state.cursor.set_char_range(Some(
-                                                    egui::text::CCursorRange::one(egui::text::CCursor::new(idx + tab_size)),
-                                                ));
-                                                state.store(ctx, editor_id);
-                                            }
-                                        } else if let Some(open_ch) = typed_open {
-                                            // Avoid duplicating if just typed closing char matches the already-present next char
-                                            let next_ch = tab.content[byte_idx..].chars().next();
-                                            let is_closing = matches!(open_ch, ')' | ']' | '}' | '"' | '\'' | '`');
-                                            if is_closing && next_ch == Some(open_ch) && idx > 0 {
-                                                let prev_byte = char_idx_to_byte_idx(&tab.content, idx - 1);
-                                                if tab.content[prev_byte..byte_idx].chars().next() == Some(open_ch) {
-                                                    // Remove the extra char we just typed and step cursor forward
-                                                    tab.content.remove(byte_idx);
-                                                }
-                                            } else if let Some(closer) = matching_closer(open_ch) {
+                                            } else if let Some(closer) = matching_closer(ch) {
                                                 tab.content.insert(byte_idx, closer);
                                                 let mut state = output.state;
                                                 state.cursor.set_char_range(Some(
-                                                    egui::text::CCursorRange::one(
-                                                        egui::text::CCursor::new(idx),
-                                                    ),
+                                                    egui::text::CCursorRange::one(egui::text::CCursor::new(idx)),
                                                 ));
                                                 state.store(ctx, editor_id);
-                                            }
-                                        } else if pressed_backspace {
-                                            // If backspace deleted opening char of an empty pair, delete closing char too
-                                            let next_ch = tab.content[byte_idx..].chars().next();
-                                            if let Some(nc) = next_ch {
-                                                if matches!(nc, ')' | ']' | '}' | '"' | '\'' | '`') && tab.content[..byte_idx].ends_with(|_| true) {
-                                                    // Leave safe single-char delete when unsure
-                                                }
                                             }
                                         } else if pressed_enter {
-                                            let prev_nl = tab.content[..byte_idx]
-                                                .trim_end_matches('\n')
-                                                .rfind('\n')
-                                                .map(|p| p + 1)
-                                                .unwrap_or(0);
-                                            let prev_line = tab.content[prev_nl..byte_idx]
-                                                .trim_end_matches('\n');
-                                            let indent = compute_auto_indent(prev_line, tab_size);
-                                            if !indent.is_empty() {
-                                                let indent_chars = indent.chars().count();
-                                                tab.content.insert_str(byte_idx, &indent);
-                                                let mut state = output.state;
-                                                state.cursor.set_char_range(Some(
-                                                    egui::text::CCursorRange::one(
-                                                        egui::text::CCursor::new(idx + indent_chars),
-                                                    ),
-                                                ));
-                                                state.store(ctx, editor_id);
+                                            if let Some(before_nl) = tab.content[..byte_idx].strip_suffix('\n') {
+                                                let prev_nl = before_nl.rfind('\n').map(|p| p + 1).unwrap_or(0);
+                                                let prev_line = &before_nl[prev_nl..];
+                                                let next_ch = tab.content[byte_idx..].chars().next();
+                                                let (ins, adv) = compute_enter_edit(prev_line, next_ch, tab_size, use_spaces);
+                                                if !ins.is_empty() {
+                                                    tab.content.insert_str(byte_idx, &ins);
+                                                    let mut state = output.state;
+                                                    state.cursor.set_char_range(Some(
+                                                        egui::text::CCursorRange::one(egui::text::CCursor::new(idx + adv)),
+                                                    ));
+                                                    state.store(ctx, editor_id);
+                                                }
                                             }
                                         }
                                     }
@@ -3350,11 +3782,13 @@ fn main() {\n\
                                     }
                                 }
 
-                                // Rich right-click context menu inside the code editor
+                                // Rich right-click context menu inside the code editor (no per-frame buffer cloning!)
                                 let mut ctx_comment = false;
-                                let tab_path_opt = tab.path.clone();
-                                let tab_title_str = tab.title.clone();
-                                let tab_content_str = tab.content.clone();
+                                let mut ctx_copy_all = false;
+                                let mut ctx_copy_path = false;
+                                let mut ctx_open_folder = false;
+                                let mut ctx_llm_kind: Option<&'static str> = None;
+                                let has_tab_path = tab.path.is_some();
 
                                 output.response.context_menu(|ui| {
                                     apply_menu_popup_visuals(ui, palette);
@@ -3362,30 +3796,20 @@ fn main() {\n\
                                         ctx_run = true;
                                         ui.close_menu();
                                     }
-                                    ui.separator();
-                                    if icon_menu_item(ui, &self.icon_pack, UiIcon::Llm, "Ask LLM: Explain Code", palette.editor_fg, palette.accent, palette) {
-                                        ctx_llm_prompt = Some((
-                                            "Explain this code clearly and concisely.",
-                                            tab_title_str.clone(),
-                                            tab_content_str.clone(),
-                                        ));
-                                        ui.close_menu();
-                                    }
-                                    if icon_menu_item(ui, &self.icon_pack, UiIcon::Debug, "Ask LLM: Find Bugs", palette.editor_fg, palette.warning, palette) {
-                                        ctx_llm_prompt = Some((
-                                            "Review this code for bugs, edge cases, and potential panics.",
-                                            tab_title_str.clone(),
-                                            tab_content_str.clone(),
-                                        ));
-                                        ui.close_menu();
-                                    }
-                                    if icon_menu_item(ui, &self.icon_pack, UiIcon::Sliders, "Ask LLM: Refactor", palette.editor_fg, palette.info, palette) {
-                                        ctx_llm_prompt = Some((
-                                            "Suggest a cleaner, more idiomatic refactor for this code.",
-                                            tab_title_str.clone(),
-                                            tab_content_str.clone(),
-                                        ));
-                                        ui.close_menu();
+                                    if self.settings.enable_llm_panel {
+                                        ui.separator();
+                                        if icon_menu_item(ui, &self.icon_pack, UiIcon::Llm, "Ask LLM: Explain Code", palette.editor_fg, palette.accent, palette) {
+                                            ctx_llm_kind = Some("Explain this code clearly and concisely.");
+                                            ui.close_menu();
+                                        }
+                                        if icon_menu_item(ui, &self.icon_pack, UiIcon::Debug, "Ask LLM: Find Bugs", palette.editor_fg, palette.warning, palette) {
+                                            ctx_llm_kind = Some("Review this code for bugs, edge cases, and potential panics.");
+                                            ui.close_menu();
+                                        }
+                                        if icon_menu_item(ui, &self.icon_pack, UiIcon::Sliders, "Ask LLM: Refactor", palette.editor_fg, palette.info, palette) {
+                                            ctx_llm_kind = Some("Suggest a cleaner, more idiomatic refactor for this code.");
+                                            ui.close_menu();
+                                        }
                                     }
                                     ui.separator();
                                     if icon_menu_item(ui, &self.icon_pack, UiIcon::Sliders, "Toggle Line Comment (Ctrl+/)", palette.editor_fg, palette.text_muted, palette) {
@@ -3397,18 +3821,16 @@ fn main() {\n\
                                         ui.close_menu();
                                     }
                                     if icon_menu_item(ui, &self.icon_pack, UiIcon::Copy, "Copy All Text", palette.editor_fg, palette.text_muted, palette) {
-                                        ui.ctx().copy_text(tab_content_str.clone());
+                                        ctx_copy_all = true;
                                         ui.close_menu();
                                     }
-                                    if let Some(p) = &tab_path_opt {
+                                    if has_tab_path {
                                         if icon_menu_item(ui, &self.icon_pack, UiIcon::Copy, "Copy File Path", palette.editor_fg, palette.text_muted, palette) {
-                                            ui.ctx().copy_text(p.to_string_lossy().to_string());
+                                            ctx_copy_path = true;
                                             ui.close_menu();
                                         }
                                         if icon_menu_item(ui, &self.icon_pack, UiIcon::OpenFolder, "Open Containing Folder", palette.editor_fg, palette.text_muted, palette) {
-                                            if let Some(parent) = p.parent() {
-                                                let _ = Command::new("xdg-open").arg(parent).spawn();
-                                            }
+                                            ctx_open_folder = true;
                                             ui.close_menu();
                                         }
                                     }
@@ -3422,6 +3844,29 @@ fn main() {\n\
                                         ui.close_menu();
                                     }
                                 });
+
+                                if ctx_copy_all {
+                                    ctx.copy_text(tab.content.clone());
+                                }
+                                if ctx_copy_path {
+                                    if let Some(p) = &tab.path {
+                                        ctx.copy_text(p.to_string_lossy().to_string());
+                                    }
+                                }
+                                if ctx_open_folder {
+                                    if let Some(p) = &tab.path {
+                                        if let Some(parent) = p.parent() {
+                                            let _ = Command::new("xdg-open").arg(parent).spawn();
+                                        }
+                                    }
+                                }
+                                if let Some(prompt) = ctx_llm_kind {
+                                    ctx_llm_prompt = Some((
+                                        prompt,
+                                        tab.title.clone(),
+                                        tab.content.clone(),
+                                    ));
+                                }
 
                                 if ctx_comment {
                                     let prefix = self
@@ -3469,14 +3914,18 @@ fn main() {\n\
                     self.close_tab(active_idx);
                 }
                 if let Some((prompt, title, content)) = ctx_llm_prompt {
-                    self.show_llm_panel = true;
-                    self.llm.send_prompt(
-                        prompt.to_string(),
-                        &self.settings,
-                        Some(&title),
-                        Some(&content),
-                        ctx.clone(),
-                    );
+                    if self.settings.enable_llm_panel {
+                        self.show_llm_panel = true;
+                        let llm = self.llm.get_or_insert_with(LlmPanel::default);
+                        llm.send_prompt(
+                            prompt.to_string(),
+                            &self.settings,
+                            self.explorer.root.as_deref(),
+                            Some(&title),
+                            Some(&content),
+                            ctx.clone(),
+                        );
+                    }
                 }
             });
     }
@@ -3504,7 +3953,7 @@ fn main() {\n\
                     resp.request_focus();
                     ui.separator();
 
-                    let commands: Vec<(&str, &str)> = vec![
+                    let mut commands: Vec<(&str, &str)> = vec![
                         ("File: New Untitled File", "new"),
                         ("File: Open File...", "open_file"),
                         ("File: Open Folder...", "open_folder"),
@@ -3516,13 +3965,15 @@ fn main() {\n\
                         ("View: Toggle Project Explorer (Ctrl+B)", "toggle_sidebar"),
                         ("View: Toggle Integrated Terminal (Ctrl+`)", "toggle_terminal"),
                         ("View: Toggle Output Panel", "toggle_output"),
-                        ("View: Toggle LLM Assistant Panel (Ctrl+Shift+L)", "toggle_llm"),
                         ("Preferences: Switch Dark+ / Light+ Theme", "toggle_theme"),
                         ("Preferences: Open Settings (Ctrl+,)", "settings"),
                         ("Extensions: Open Extensions Panel", "extensions"),
                         ("Extensions: Import VS Code .vsix...", "import_vsix"),
                         ("Help: Show Keyboard Shortcuts", "shortcuts"),
                     ];
+                    if self.settings.enable_llm_panel {
+                        commands.push(("View: Toggle LLM Assistant Panel (Ctrl+Shift+L)", "toggle_llm"));
+                    }
                     let q = self.command_query.trim().to_lowercase();
                     let mut chosen = None;
                     egui::ScrollArea::vertical().show(ui, |ui| {
@@ -3560,7 +4011,11 @@ fn main() {\n\
                                 self.show_bottom_panel = true;
                                 self.bottom_tab = BottomTab::Output;
                             }
-                            "toggle_llm" => self.show_llm_panel = !self.show_llm_panel,
+                            "toggle_llm" => {
+                                if self.settings.enable_llm_panel {
+                                    self.show_llm_panel = !self.show_llm_panel;
+                                }
+                            }
                             "toggle_theme" => self.toggle_theme(),
                             "settings" => self.show_settings_view = true,
                             "extensions" => {
@@ -3698,10 +4153,28 @@ fn main() {\n\
 
 impl eframe::App for RustCodeApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        // Poll background workers
+        // Poll background workers (only poll LLM & browser when enabled!)
         self.runner.poll();
         self.debugger.poll();
-        self.llm.poll();
+        if let Some(browser) = self.browser.as_mut() {
+            browser.poll();
+        }
+        if let Some(llm) = self.llm.as_mut() {
+            let reloaded = llm.poll();
+            if !reloaded.is_empty() {
+                self.explorer.invalidate_cache();
+                for p in reloaded {
+                    if let Ok(disk_content) = std::fs::read_to_string(&p) {
+                        for tab in &mut self.tabs {
+                            if tab.path.as_deref() == Some(p.as_path()) && !tab.is_dirty() {
+                                tab.content = disk_content.clone();
+                                tab.saved_content = disk_content.clone();
+                            }
+                        }
+                    }
+                }
+            }
+        }
 
         // Debounced auto-save when enabled
         if self.settings.auto_save {

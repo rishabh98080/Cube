@@ -1,5 +1,5 @@
 //! VS Code "Dark Modern" style integrated terminal. Requires vt100 = "0.16".
-use crate::icons::{apply_menu_popup_visuals, icon_btn, icon_menu_item, paint_ui_icon, CustomIconPack, UiIcon};
+use crate::icons::{apply_menu_popup_visuals, icon_menu_item, CustomIconPack, UiIcon};
 use crate::theme::ThemePalette;
 use eframe::egui::{self, pos2, vec2, Align2, Color32, FontId, Key, Rect, Sense, Stroke};
 use portable_pty::{native_pty_system, ChildKiller, CommandBuilder, MasterPty, PtySize};
@@ -201,7 +201,7 @@ impl Session {
         take_focus: bool,
         palette: &ThemePalette,
         icon_pack: &CustomIconPack,
-    ) {
+    ) -> Option<String> {
         let id = ui.id().with("terminal_grid");
         let resp = ui.interact(rect, id, Sense::click_and_drag());
         if resp.clicked() || resp.drag_started() || take_focus {
@@ -265,8 +265,38 @@ impl Session {
             self.handle_keys(ui);
         }
 
+        let hovered_url = ui
+            .input(|i| i.pointer.hover_pos())
+            .filter(|p| rect.contains(*p))
+            .and_then(|p| {
+                let (hr, hc) = cell_at(p);
+                self.parser
+                    .lock()
+                    .ok()
+                    .and_then(|parser| url_at_cell(parser.screen(), hr, hc, cols).map(|(a, b, u)| (hr, a, b, u)))
+            });
+
+        let mut follow_url: Option<String> = None;
+        if let Some((_, _, _, ref u)) = hovered_url {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+            if resp.clicked() && ui.input(|i| i.modifiers.ctrl || i.modifiers.command) {
+                follow_url = Some(u.clone());
+            }
+        }
+
         resp.context_menu(|ui| {
             apply_menu_popup_visuals(ui, palette);
+            if let Some((_, _, _, ref u)) = hovered_url {
+                if icon_menu_item(ui, icon_pack, UiIcon::OpenFolder, "Follow Link", palette.accent, palette.accent, palette) {
+                    follow_url = Some(u.clone());
+                    ui.close_menu();
+                }
+                if icon_menu_item(ui, icon_pack, UiIcon::Copy, "Copy Link", palette.editor_fg, palette.text_muted, palette) {
+                    ui.ctx().copy_text(u.clone());
+                    ui.close_menu();
+                }
+                ui.separator();
+            }
             if icon_menu_item(ui, icon_pack, UiIcon::Copy, "Copy", palette.editor_fg, palette.text_muted, palette) {
                 if let Some(t) = self.selected_text() {
                     ui.ctx().copy_text(t);
@@ -285,7 +315,7 @@ impl Session {
             }
         });
 
-        let Ok(parser) = self.parser.lock() else { return };
+        let Ok(parser) = self.parser.lock() else { return follow_url };
         let screen = parser.screen();
         let painter = ui.painter_at(rect);
         let sel = self.selection.map(|(a, b)| if a <= b { (a, b) } else { (b, a) });
@@ -329,6 +359,14 @@ impl Session {
                 }
             }
         }
+        if let Some((ur, c_start, c_end, ref u)) = hovered_url {
+            let x0 = origin.x + c_start as f32 * cw;
+            let x1 = origin.x + (c_end + 1) as f32 * cw;
+            let y = origin.y + (ur + 1) as f32 * ch - 1.0;
+            painter.hline(x0..=x1, y, Stroke::new(1.2, ACCENT));
+            let _ = resp.on_hover_text(format!("Ctrl+Click or Right-Click → Follow Link\n{u}"));
+        }
+        follow_url
     }
 }
 
@@ -347,10 +385,65 @@ fn color(c: vt100::Color, default: Color32, bold: bool) -> Color32 {
     }
 }
 
+fn url_at_cell(screen: &vt100::Screen, row: u16, col: u16, cols: u16) -> Option<(u16, u16, String)> {
+    let mut line = String::with_capacity(cols as usize);
+    let mut char_to_col = Vec::with_capacity(cols as usize);
+    for c in 0..cols {
+        if let Some(cell) = screen.cell(row, c) {
+            if cell.is_wide_continuation() {
+                continue;
+            }
+            let s = cell.contents();
+            if s.is_empty() {
+                line.push(' ');
+                char_to_col.push(c);
+            } else {
+                for ch in s.chars() {
+                    line.push(ch);
+                    char_to_col.push(c);
+                }
+            }
+        } else {
+            line.push(' ');
+            char_to_col.push(c);
+        }
+    }
+    let mut search_from = 0usize;
+    while search_from < line.len() {
+        let rest = &line[search_from..];
+        let next_http = rest.find("http://").map(|i| search_from + i);
+        let next_https = rest.find("https://").map(|i| search_from + i);
+        let start_b = match (next_http, next_https) {
+            (Some(a), Some(b)) => a.min(b),
+            (Some(a), None) => a,
+            (None, Some(b)) => b,
+            (None, None) => break,
+        };
+        let end_rel = line[start_b..]
+            .find(|ch: char| ch.is_whitespace() || matches!(ch, '"' | '\'' | '<' | '>' | '`'))
+            .unwrap_or(line.len() - start_b);
+        let mut raw_url = &line[start_b..start_b + end_rel];
+        raw_url = raw_url.trim_end_matches(|ch: char| matches!(ch, '.' | ',' | ';' | ':' | ')' | ']'));
+        let url_start_char = line[..start_b].chars().count();
+        let url_end_char = url_start_char + raw_url.chars().count();
+        if let (Some(&c_start), Some(&c_end)) = (
+            char_to_col.get(url_start_char),
+            char_to_col.get(url_end_char.saturating_sub(1)),
+        ) {
+            if col >= c_start && col <= c_end && raw_url.len() > 8 {
+                return Some((c_start, c_end, raw_url.to_string()));
+            }
+        }
+        search_from = start_b + end_rel.max(1);
+    }
+    None
+}
+
 pub struct IntegratedTerminal {
     sessions: Vec<Session>,
     active: usize,
     focus_next: bool,
+    #[allow(dead_code)]
     pub input_line: String, // unused: typing goes straight to the shell
     pub history: Vec<String>,
     pub shell_path: String,
@@ -362,6 +455,8 @@ pub struct IntegratedTerminal {
     pub maximized: bool,
     /// Set when the OUTPUT tab is clicked.
     pub output_requested: bool,
+    /// Set when a user clicks Follow Link / Ctrl+Click on a URL in terminal.
+    pub open_url_requested: Option<String>,
 }
 
 impl Default for IntegratedTerminal {
@@ -378,6 +473,7 @@ impl Default for IntegratedTerminal {
             close_requested: false,
             maximized: false,
             output_requested: false,
+            open_url_requested: None,
         }
     }
 }
@@ -435,14 +531,34 @@ impl IntegratedTerminal {
         self.send_command(&format!("cd '{escaped}'"));
     }
 
+    #[allow(dead_code)]
     pub fn send_ctrl_c(&mut self) {
         self.send_bytes(&[0x03]);
     }
 
+    #[allow(dead_code)]
     pub fn clear(&mut self) {
         if let Some(s) = self.sessions.get_mut(self.active) {
             s.clear();
         }
+    }
+
+    pub fn has_sessions(&self) -> bool {
+        !self.sessions.is_empty()
+    }
+
+    pub fn active_session_name(&self) -> Option<&str> {
+        self.sessions.get(self.active).map(|s| s.name.as_str())
+    }
+
+    pub fn kill_active(&mut self) {
+        if !self.sessions.is_empty() {
+            self.remove(self.active);
+        }
+    }
+
+    pub fn new_session_in(&mut self, shell: &str, cwd: Option<&Path>, ctx: egui::Context) {
+        self.new_session(shell, cwd, ctx);
     }
 
     pub fn render(
@@ -465,57 +581,8 @@ impl IntegratedTerminal {
 
         let (area, _) = ui.allocate_exact_size(ui.available_size(), Sense::hover());
         ui.painter().rect_filled(area, 0.0, BG);
-        ui.painter().hline(area.x_range(), area.top(), Stroke::new(1.0, BORDER));
 
-        // Header: TERMINAL tab on the left, actions on the right
-        let header = Rect::from_min_size(area.min, vec2(area.width(), 35.0));
-        let out = Rect::from_min_size(header.min + vec2(12.0, 6.0), vec2(56.0, 22.0));
-        let out_resp = ui.interact(out, ui.id().with("output_tab"), Sense::click());
-        self.output_requested |= out_resp.clicked();
-        let tint = if out_resp.hovered() { FG } else { MUTED };
-        ui.painter().text(out.center(), Align2::CENTER_CENTER, "OUTPUT", FontId::proportional(11.0), tint);
-        let title = ui.painter().text(
-            header.left_center() + vec2(84.0, 0.0),
-            Align2::LEFT_CENTER,
-            "TERMINAL",
-            FontId::proportional(11.0),
-            Color32::from_rgb(231, 231, 231),
-        );
-        ui.painter().hline(title.x_range(), header.bottom() - 3.0, Stroke::new(1.0, ACCENT));
-
-        let bar = header.shrink2(vec2(8.0, 5.0));
-        ui.allocate_new_ui(egui::UiBuilder::new().max_rect(bar), |ui| {
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.spacing_mut().item_spacing.x = 4.0;
-                if icon_btn(ui, icon_pack, UiIcon::Close, "Close Panel", palette.text_muted, 12.5) {
-                    self.close_requested = true;
-                }
-                let max_icon = if self.maximized {
-                    UiIcon::ChevronDown
-                } else {
-                    UiIcon::ChevronUp
-                };
-                if icon_btn(ui, icon_pack, max_icon, "Maximize / Restore Panel", palette.text_muted, 12.5) {
-                    self.maximized = !self.maximized;
-                }
-                if icon_btn(ui, icon_pack, UiIcon::Trash, "Kill Terminal", palette.text_muted, 12.5)
-                    && !self.sessions.is_empty()
-                {
-                    self.remove(self.active);
-                }
-                if icon_btn(ui, icon_pack, UiIcon::Plus, "New Terminal", palette.text_muted, 12.5) {
-                    self.new_session(shell, cwd, ctx.clone());
-                }
-                if let Some(s) = self.sessions.get(self.active) {
-                    ui.add_space(4.0);
-                    ui.colored_label(FG, &s.name);
-                    let (tr, _) = ui.allocate_exact_size(vec2(14.0, 14.0), Sense::hover());
-                    paint_ui_icon(ui.painter(), tr.center(), UiIcon::Terminal, 6.2, FG);
-                }
-            });
-        });
-
-        let mut body = Rect::from_min_max(header.left_bottom(), area.max);
+        let mut body = area;
 
         // Right-hand session list, shown with two or more terminals (as VS Code does)
         if self.sessions.len() > 1 {
@@ -544,7 +611,9 @@ impl IntegratedTerminal {
 
         let focus = std::mem::take(&mut self.focus_next);
         if let Some(s) = self.sessions.get_mut(self.active) {
-            s.show(ui, body, FontId::monospace(font_size), focus, palette, icon_pack);
+            if let Some(url) = s.show(ui, body, FontId::monospace(font_size), focus, palette, icon_pack) {
+                self.open_url_requested = Some(url);
+            }
         } else if let Some(err) = &self.status_error {
             ui.painter().text(body.min + vec2(20.0, 8.0), Align2::LEFT_TOP, err, FontId::proportional(13.0), color(vt100::Color::Idx(9), FG, false));
         }

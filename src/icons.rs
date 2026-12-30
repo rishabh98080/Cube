@@ -254,9 +254,11 @@ impl CustomIconPack {
                 }
             }
         }
-        self.svg_cache
-            .borrow_mut()
-            .insert(svg_name.to_string(), tex.clone());
+        let mut cache = self.svg_cache.borrow_mut();
+        if cache.len() >= 128 {
+            cache.clear();
+        }
+        cache.insert(svg_name.to_string(), tex.clone());
         tex
     }
 
@@ -364,7 +366,7 @@ pub fn icon_btn(
     size_px: f32,
 ) -> bool {
     let btn_size = Vec2::splat(size_px + 8.0);
-    let (rect, resp) = ui.allocate_exact_size(btn_size, egui::Sense::click());
+    let (rect, resp) = ui.allocate_exact_size(btn_size, egui::Sense::click_and_drag());
     if resp.hovered() {
         ui.painter().rect_filled(
             rect,
@@ -439,45 +441,32 @@ pub fn icon_menu_item(
     resp.clicked()
 }
 
-/// Clean borderless rounded-hollow Play triangle (and Stop outline) — no enclosing rectangle box.
+/// Regular VS Code-style solid Play (and Stop) toolbar button.
 pub fn code_runner_button(
     ui: &mut egui::Ui,
     is_running: bool,
     tooltip: &str,
     palette: &ThemePalette,
 ) -> bool {
-    let size = Vec2::new(28.0, 26.0);
+    let size = Vec2::new(26.0, 24.0);
     let (rect, resp) = ui.allocate_exact_size(size, egui::Sense::click());
     let icon_col = if is_running {
         Color32::from_rgb(241, 76, 76)
     } else if resp.hovered() {
-        palette.accent_hover
-    } else if palette.is_dark {
-        Color32::WHITE
-    } else {
         palette.text_bright
+    } else {
+        palette.editor_fg
     };
 
     let p = ui.painter();
     if resp.hovered() {
-        p.rect_filled(rect, CornerRadius::same(5), palette.hover_bg.linear_multiply(0.6));
+        p.rect_filled(rect, CornerRadius::same(4), palette.hover_bg);
     }
 
-    let c = rect.center();
     if is_running {
-        let sq = Rect::from_center_size(c, Vec2::splat(11.0));
-        p.rect_stroke(sq, CornerRadius::same(2), Stroke::new(2.0, icon_col), egui::StrokeKind::Inside);
+        paint_ui_icon(p, rect.center(), UiIcon::Stop, 6.2, icon_col);
     } else {
-        let p0 = c + Vec2::new(-5.2, -7.6);
-        let p1 = c + Vec2::new(-5.2, 7.6);
-        let p2 = c + Vec2::new(7.6, 0.0);
-        let st = Stroke::new(2.1, icon_col);
-        p.line_segment([p0, p1], st);
-        p.line_segment([p1, p2], st);
-        p.line_segment([p2, p0], st);
-        p.circle_filled(p0, 1.05, icon_col);
-        p.circle_filled(p1, 1.05, icon_col);
-        p.circle_filled(p2, 1.05, icon_col);
+        paint_ui_icon(p, rect.center(), UiIcon::Play, 7.0, icon_col);
     }
 
     resp.on_hover_text(tooltip).clicked()
@@ -740,8 +729,21 @@ pub fn paint_ui_icon(p: &egui::Painter, c: Pos2, icon: UiIcon, r: f32, color: Co
             p.line_segment([c + Vec2::new(r * 0.2, -r * 0.22), c + Vec2::new(r * 0.2, r * 0.5)], st);
         }
         UiIcon::Refresh => {
-            p.circle_stroke(c, r * 0.72, st);
-            p.line_segment([c + Vec2::new(r * 0.55, -r * 0.65), c + Vec2::new(r * 0.88, -r * 0.18)], st);
+            // Circular open arc with clear arrowhead (VS Code Codicon Refresh)
+            let rad = r * 0.72;
+            let segs = 18;
+            let start_ang = -0.35_f32; // radians (right-top gap)
+            let sweep = std::f32::consts::TAU * 0.78;
+            for i in 0..segs {
+                let a0 = start_ang + (i as f32 / segs as f32) * sweep;
+                let a1 = start_ang + ((i + 1) as f32 / segs as f32) * sweep;
+                let p0 = c + Vec2::new(a0.cos(), a0.sin()) * rad;
+                let p1 = c + Vec2::new(a1.cos(), a1.sin()) * rad;
+                p.line_segment([p0, p1], st);
+            }
+            let tip = c + Vec2::new(start_ang.cos(), start_ang.sin()) * rad;
+            p.line_segment([tip, tip + Vec2::new(-r * 0.42, -r * 0.05)], st);
+            p.line_segment([tip, tip + Vec2::new(-r * 0.06, -r * 0.44)], st);
         }
         UiIcon::Copy => {
             let b = Rect::from_min_size(c + Vec2::new(-r * 0.72, -r * 0.78), Vec2::new(r * 1.0, r * 1.15));
@@ -758,18 +760,41 @@ pub fn paint_ui_icon(p: &egui::Painter, c: Pos2, icon: UiIcon, r: f32, color: Co
             p.line_segment([c + Vec2::new(-r * 0.32, r * 0.32), c + Vec2::new(r * 0.32, r * 0.32)], st);
         }
         UiIcon::Save => {
-            let bx = Rect::from_center_size(c, Vec2::new(r * 1.5, r * 1.5));
-            p.rect_stroke(bx, CornerRadius::same(2), st, egui::StrokeKind::Inside);
-            let slot = Rect::from_min_size(Pos2::new(c.x - r * 0.42, bx.top()), Vec2::new(r * 0.84, r * 0.48));
-            p.rect_stroke(slot, CornerRadius::same(1), st, egui::StrokeKind::Inside);
-            let label = Rect::from_min_size(Pos2::new(c.x - r * 0.42, c.y + r * 0.12), Vec2::new(r * 0.84, r * 0.62));
-            p.rect_stroke(label, CornerRadius::same(1), st, egui::StrokeKind::Inside);
+            // Floppy disk silhouette with chamfered top-right corner, shutter & label
+            let l = c.x - r * 0.74;
+            let ri = c.x + r * 0.74;
+            let t = c.y - r * 0.74;
+            let b = c.y + r * 0.74;
+            let cut = r * 0.34;
+            p.line_segment([Pos2::new(l, t), Pos2::new(ri - cut, t)], st);
+            p.line_segment([Pos2::new(ri - cut, t), Pos2::new(ri, t + cut)], st);
+            p.line_segment([Pos2::new(ri, t + cut), Pos2::new(ri, b)], st);
+            p.line_segment([Pos2::new(ri, b), Pos2::new(l, b)], st);
+            p.line_segment([Pos2::new(l, b), Pos2::new(l, t)], st);
+            let shutter = Rect::from_min_max(
+                Pos2::new(c.x - r * 0.42, t),
+                Pos2::new(c.x + r * 0.22, t + r * 0.48),
+            );
+            p.rect_stroke(shutter, CornerRadius::ZERO, st, egui::StrokeKind::Inside);
+            let lbl = Rect::from_min_max(
+                Pos2::new(c.x - r * 0.42, c.y + r * 0.16),
+                Pos2::new(c.x + r * 0.42, b),
+            );
+            p.rect_stroke(lbl, CornerRadius::ZERO, st, egui::StrokeKind::Inside);
         }
         UiIcon::Rename => {
-            // Diagonal pencil
-            p.line_segment([c + Vec2::new(-r * 0.68, r * 0.68), c + Vec2::new(r * 0.45, -r * 0.45)], st);
-            p.line_segment([c + Vec2::new(-r * 0.45, r * 0.72), c + Vec2::new(r * 0.68, -r * 0.22)], st);
-            p.line_segment([c + Vec2::new(-r * 0.72, r * 0.72), c + Vec2::new(-r * 0.32, r * 0.68)], st);
+            // Clean slanted pencil with nib triangle and eraser band
+            let tip = c + Vec2::new(-r * 0.74, r * 0.74);
+            let p1 = c + Vec2::new(-r * 0.54, r * 0.24);
+            let p2 = c + Vec2::new(-r * 0.24, r * 0.54);
+            let e1 = c + Vec2::new(r * 0.32, -r * 0.62);
+            let e2 = c + Vec2::new(r * 0.62, -r * 0.32);
+            p.line_segment([p1, e1], st);
+            p.line_segment([p2, e2], st);
+            p.line_segment([e1, e2], st);
+            p.line_segment([p1, tip], st);
+            p.line_segment([p2, tip], st);
+            p.line_segment([p1, p2], st);
         }
         UiIcon::Insert => {
             p.line_segment([c + Vec2::new(-r * 0.7, 0.0), c + Vec2::new(r * 0.65, 0.0)], st);
@@ -801,30 +826,49 @@ pub fn paint_ui_icon(p: &egui::Painter, c: Pos2, icon: UiIcon, r: f32, color: Co
             p.line_segment([Pos2::new(bx.left(), split_y), Pos2::new(bx.right(), split_y)], st);
         }
         UiIcon::NewFile => {
-            let doc = Rect::from_center_size(c + Vec2::new(-r * 0.1, 0.0), Vec2::new(r * 1.25, r * 1.55));
-            p.rect_stroke(doc, CornerRadius::same(1), st, egui::StrokeKind::Inside);
-            let pc = c + Vec2::new(r * 0.55, r * 0.55);
-            p.line_segment([pc + Vec2::new(-r * 0.35, 0.0), pc + Vec2::new(r * 0.35, 0.0)], st);
-            p.line_segment([pc + Vec2::new(0.0, -r * 0.35), pc + Vec2::new(0.0, r * 0.35)], st);
+            // Folded dog-ear document with crisp bottom-right '+' badge
+            let l = c.x - r * 0.68;
+            let ri = c.x + r * 0.38;
+            let t = c.y - r * 0.82;
+            let b = c.y + r * 0.78;
+            let fold = r * 0.36;
+            p.line_segment([Pos2::new(l, t), Pos2::new(ri - fold, t)], st);
+            p.line_segment([Pos2::new(ri - fold, t), Pos2::new(ri, t + fold)], st);
+            p.line_segment([Pos2::new(ri - fold, t), Pos2::new(ri - fold, t + fold)], st);
+            p.line_segment([Pos2::new(ri - fold, t + fold), Pos2::new(ri, t + fold)], st);
+            p.line_segment([Pos2::new(ri, t + fold), Pos2::new(ri, c.y + r * 0.14)], st);
+            p.line_segment([Pos2::new(l, t), Pos2::new(l, b)], st);
+            p.line_segment([Pos2::new(l, b), Pos2::new(c.x + r * 0.12, b)], st);
+            let pc = c + Vec2::new(r * 0.56, r * 0.52);
+            p.line_segment([pc + Vec2::new(-r * 0.32, 0.0), pc + Vec2::new(r * 0.32, 0.0)], st);
+            p.line_segment([pc + Vec2::new(0.0, -r * 0.32), pc + Vec2::new(0.0, r * 0.32)], st);
         }
         UiIcon::NewFolder | UiIcon::OpenFolder => {
-            let tab = Rect::from_min_max(c + Vec2::new(-r * 0.85, -r * 0.65), c + Vec2::new(-r * 0.1, -r * 0.35));
-            let body = Rect::from_min_max(c + Vec2::new(-r * 0.85, -r * 0.42), c + Vec2::new(r * 0.85, r * 0.68));
+            let tab = Rect::from_min_max(c + Vec2::new(-r * 0.85, -r * 0.66), c + Vec2::new(-r * 0.12, -r * 0.36));
+            let body = Rect::from_min_max(c + Vec2::new(-r * 0.85, -r * 0.42), c + Vec2::new(r * 0.82, r * 0.66));
             p.rect_stroke(tab, CornerRadius::same(1), st, egui::StrokeKind::Inside);
-            p.rect_stroke(body, CornerRadius::same(1), st, egui::StrokeKind::Inside);
             if matches!(icon, UiIcon::NewFolder) {
-                let pc = c + Vec2::new(r * 0.2, r * 0.16);
-                p.line_segment([pc + Vec2::new(-r * 0.28, 0.0), pc + Vec2::new(r * 0.28, 0.0)], st);
-                p.line_segment([pc + Vec2::new(0.0, -r * 0.28), pc + Vec2::new(0.0, r * 0.28)], st);
+                p.line_segment([body.left_top(), body.left_bottom()], st);
+                p.line_segment([body.left_bottom(), Pos2::new(c.x + r * 0.1, body.bottom())], st);
+                p.line_segment([body.left_top(), body.right_top()], st);
+                p.line_segment([body.right_top(), Pos2::new(body.right(), c.y + r * 0.06)], st);
+                let pc = c + Vec2::new(r * 0.56, r * 0.48);
+                p.line_segment([pc + Vec2::new(-r * 0.32, 0.0), pc + Vec2::new(r * 0.32, 0.0)], st);
+                p.line_segment([pc + Vec2::new(0.0, -r * 0.32), pc + Vec2::new(0.0, r * 0.32)], st);
+            } else {
+                p.rect_stroke(body, CornerRadius::same(1), st, egui::StrokeKind::Inside);
             }
         }
         UiIcon::CollapseAll => {
-            let b = Rect::from_min_size(c + Vec2::new(-r * 0.65, -r * 0.72), Vec2::new(r * 1.15, r * 1.15));
-            let f = Rect::from_min_size(c + Vec2::new(-r * 0.35, -r * 0.35), Vec2::new(r * 1.15, r * 1.15));
-            p.rect_stroke(b, CornerRadius::same(1), st, egui::StrokeKind::Inside);
-            p.rect_filled(f, CornerRadius::same(1), Color32::from_rgba_unmultiplied(30, 30, 32, 230));
-            p.rect_stroke(f, CornerRadius::same(1), st, egui::StrokeKind::Inside);
-            p.line_segment([f.center() + Vec2::new(-r * 0.32, 0.0), f.center() + Vec2::new(r * 0.32, 0.0)], st);
+            // Theme-independent Codicon Collapse All (exposed back L-shape + front square with '-')
+            let back_tl = c + Vec2::new(-r * 0.72, -r * 0.74);
+            let front = Rect::from_min_size(c + Vec2::new(-r * 0.32, -r * 0.32), Vec2::new(r * 1.12, r * 1.12));
+            p.line_segment([back_tl, Pos2::new(c.x + r * 0.42, back_tl.y)], st);
+            p.line_segment([back_tl, Pos2::new(back_tl.x, c.y + r * 0.42)], st);
+            p.line_segment([Pos2::new(back_tl.x, c.y + r * 0.42), Pos2::new(front.left(), c.y + r * 0.42)], st);
+            p.line_segment([Pos2::new(c.x + r * 0.42, back_tl.y), Pos2::new(c.x + r * 0.42, front.top())], st);
+            p.rect_stroke(front, CornerRadius::same(1), st, egui::StrokeKind::Inside);
+            p.line_segment([front.center() + Vec2::new(-r * 0.3, 0.0), front.center() + Vec2::new(r * 0.3, 0.0)], st);
         }
         UiIcon::ChevronRight => {
             p.line_segment([c + Vec2::new(-r * 0.28, -r * 0.52), c + Vec2::new(r * 0.3, 0.0)], st);
@@ -859,8 +903,31 @@ pub fn paint_ui_icon(p: &egui::Painter, c: Pos2, icon: UiIcon, r: f32, color: Co
             }
         }
         UiIcon::Moon => {
-            p.circle_stroke(c, r * 0.66, st);
-            p.circle_filled(c + Vec2::new(r * 0.32, -r * 0.22), r * 0.55, Color32::from_rgb(235, 237, 240));
+            // Theme-independent crescent moon arc (no hardcoded gray mask blob)
+            let outer_r = r * 0.74;
+            let segs = 16;
+            let a_start = 0.45_f32;
+            let a_end = std::f32::consts::TAU - 1.15_f32;
+            for i in 0..segs {
+                let a0 = a_start + (i as f32 / segs as f32) * (a_end - a_start);
+                let a1 = a_start + ((i + 1) as f32 / segs as f32) * (a_end - a_start);
+                p.line_segment(
+                    [c + Vec2::new(a0.cos(), a0.sin()) * outer_r, c + Vec2::new(a1.cos(), a1.sin()) * outer_r],
+                    st,
+                );
+            }
+            let ic = c + Vec2::new(r * 0.32, -r * 0.24);
+            let inner_r = r * 0.56;
+            let ia_start = 1.65_f32;
+            let ia_end = std::f32::consts::PI * 1.48;
+            for i in 0..10 {
+                let a0 = ia_start + (i as f32 / 10.0) * (ia_end - ia_start);
+                let a1 = ia_start + ((i + 1) as f32 / 10.0) * (ia_end - ia_start);
+                p.line_segment(
+                    [ic + Vec2::new(a0.cos(), a0.sin()) * inner_r, ic + Vec2::new(a1.cos(), a1.sin()) * inner_r],
+                    st,
+                );
+            }
         }
     }
 }
