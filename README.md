@@ -9,6 +9,14 @@
 </p>
 
 <p align="center">
+  <img src="https://img.shields.io/badge/rust-2021-orange?logo=rust" alt="Rust 2021" />
+  <img src="https://img.shields.io/badge/desktop-egui-blue" alt="egui" />
+  <img src="https://img.shields.io/badge/code_editor-Cube-green" alt="Code Editor" />
+  <img src="https://img.shields.io/github/stars/rishabh98080/Cube?style=flat&logo=github" alt="GitHub Stars" />
+  <img src="https://visitor-badge.laobi.icu/badge?page_id=rishabh98080.Cube" alt="Repository visits" />
+</p>
+
+<p align="center">
   Built with <code>eframe</code>/<code>egui</code> · <code>syntect</code> · <code>portable-pty</code> · <code>vt100</code> · <code>resvg</code> · <code>wry</code> · <code>ureq</code> · <code>rfd</code> · <code>zip</code>
 </p>
 
