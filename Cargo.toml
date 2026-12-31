@@ -1,6 +1,6 @@
 [package]
 name = "cube"
-version = "0.1.0"
+version = "0.3.0"
 edition = "2021"
 description = "Cube — a lightweight desktop code editor built in pure Rust with syntax highlighting, integrated terminal, code runner, lazy DAP debugging, wry WebView, LLM side panel, themes, and extensions."
 
@@ -16,7 +16,7 @@ portable-pty = "0.8"
 vt100 = "0.16"
 ureq = { version = "2", features = ["json"] }
 zip = { version = "2", default-features = false, features = ["deflate"] }
-image = { version = "0.25", default-features = false, features = ["png", "gif"] }
+image = { version = "0.25", default-features = false, features = ["png", "gif", "jpeg", "webp"] }
 resvg = "0.45"
 wry = "0.50"
 tao = "0.32"

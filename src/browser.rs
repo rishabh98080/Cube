@@ -353,12 +353,6 @@ impl WebPreviewPanel {
                         let u = self.url_input.clone();
                         self.open_in_wry(&u);
                     }
-                    if icon_btn(ui, icon_pack, UiIcon::OpenFolder, "Open in System Browser", palette.text_muted, 13.0) {
-                        let target = self.url_input.trim();
-                        if !target.is_empty() && target != HOME_URL {
-                            let _ = std::process::Command::new("xdg-open").arg(target).spawn();
-                        }
-                    }
                     if icon_btn(ui, icon_pack, UiIcon::Close, "Close Browser Tab", palette.text_muted, 12.0) {
                         close_requested = true;
                     }
@@ -419,9 +413,6 @@ impl WebPreviewPanel {
                                     ui.horizontal(|ui| {
                                         if ui.button("Retry").clicked() {
                                             next_nav = Some(self.url_input.clone());
-                                        }
-                                        if ui.button("Open Externally").clicked() {
-                                            let _ = std::process::Command::new("xdg-open").arg(&self.url_input).spawn();
                                         }
                                         if ui.button("Back to Home").clicked() {
                                             next_nav = Some(HOME_URL.to_string());
@@ -567,9 +558,11 @@ impl WebPreviewPanel {
                                         .sense(egui::Sense::click())
                                         .wrap(),
                                     );
-                                    let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(url);
+                                    let resp = resp
+                                        .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                        .on_hover_text(format!("Follow Link — {url}"));
                                     if resp.clicked() {
-                                        next_nav = Some(url.clone());
+                                        self.open_in_wry(url);
                                     }
                                     resp.context_menu(|ui| {
                                         apply_menu_popup_visuals(ui, palette);
@@ -579,10 +572,6 @@ impl WebPreviewPanel {
                                         }
                                         if icon_menu_item(ui, icon_pack, UiIcon::Copy, "Copy Link Address", palette.editor_fg, palette.text_muted, palette) {
                                             ctx.copy_text(url.clone());
-                                            ui.close_menu();
-                                        }
-                                        if icon_menu_item(ui, icon_pack, UiIcon::Send, "Open in System Browser", palette.editor_fg, palette.text_muted, palette) {
-                                            let _ = std::process::Command::new("xdg-open").arg(url).spawn();
                                             ui.close_menu();
                                         }
                                     });

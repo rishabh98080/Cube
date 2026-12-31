@@ -1,402 +1,142 @@
-<!DOCTYPE html>
-<html lang="en">
+<!doctype html>
+<html lang="en" data-theme="dark">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Cube — Lightweight Code Editor in Pure Rust</title>
-  <meta name="description" content="Cube is a fast, native desktop code editor written in pure Rust with ~9 MB core footprint, real PTY terminal, lazy DAP debugging, built-in viewers, and optional AI agent." />
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#11151b" />
+  <meta name="description" content="Cube is a lightweight, native code editor written in Rust. Fast startup, a real terminal, lazy debugging, built-in viewers and optional AI." />
+  <title>Cube — A lighter way to code</title>
   <link rel="icon" type="image/svg+xml" href="assets/app_logo.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
-  <!-- Sticky Navigation -->
-  <header class="navbar">
-    <div class="container nav-inner">
-      <a href="#top" class="brand">
-        <img src="assets/app_logo.svg" alt="Cube Logo" width="28" height="28" />
-        <span>Cube</span>
-      </a>
-      <nav class="nav-links">
-        <a href="#features">Features</a>
-        <a href="#why-cube">Why Cube</a>
-        <a href="#preview">Preview</a>
-        <a href="#download">Download</a>
-        <a href="#shortcuts">Shortcuts</a>
+  <header class="site-header">
+    <div class="nav-wrap">
+      <a class="brand" href="#top" aria-label="Cube home"><img src="assets/app_logo.svg" alt="" /><span>cube</span></a>
+      <nav class="main-nav" id="main-nav" aria-label="Main navigation">
+        <a href="#features">Features</a><a href="#architecture">Performance</a><a href="#screenshots">Screenshots</a><a href="#download">Download</a>
       </nav>
-      <div class="nav-actions">
-        <a class="btn btn-ghost btn-sm" href="https://github.com/rishabh98080/RustCode" target="_blank" rel="noreferrer">GitHub</a>
-        <a class="btn btn-primary btn-sm" href="#download">Download</a>
+      <div class="nav-tools">
+        <button class="theme-toggle" id="theme-toggle" type="button" aria-label="Switch color theme" title="Switch color theme"><span class="theme-icon">◐</span><span class="theme-label">Light mode</span></button>
+        <a class="nav-github" href="https://github.com/rishabh98080/Cube" target="_blank" rel="noreferrer">GitHub <span>↗</span></a>
+        <button class="menu-toggle" id="menu-toggle" type="button" aria-label="Toggle navigation" aria-expanded="false"><i></i><i></i></button>
       </div>
     </div>
   </header>
 
   <main id="top">
-    <!-- Hero -->
-    <section class="hero">
-      <div class="hero-grid-bg" aria-hidden="true"></div>
-      <div class="container hero-inner">
-        <div class="hero-badge">
-          <span class="dot"></span>
-          <span id="release-badge">Pure Rust · Native Binary · Zero Electron</span>
+    <section class="hero section-shell">
+      <div class="hero-copy">
+        <div class="eyebrow"><span class="eyebrow-mark"></span><span id="release-badge">Native code editor · Built with Rust</span></div>
+        <h1>A lighter way<br />to <em>write code.</em></h1>
+        <p class="hero-lede">A focused desktop editor with the tools you need and less overhead getting in the way. Native Rust at its core. Familiar workflows throughout.</p>
+        <div class="hero-actions">
+          <a class="button button-primary" id="primary-download-btn" href="#download"><span class="button-icon">↓</span><span class="button-copy"><strong id="primary-download-label">Download for Linux</strong><small>Free · Open source</small></span><span class="button-arrow">↗</span></a>
+          <a class="button button-secondary" href="https://github.com/rishabh98080/Cube" target="_blank" rel="noreferrer">Explore the source <span>↗</span></a>
         </div>
-        <div class="hero-logo-wrap">
-          <img src="assets/app_logo.svg" alt="Cube" class="hero-logo" width="84" height="84" />
+        <div class="hero-meta"><span><b class="meta-dot"></b> Open source</span><span>Linux · Windows · macOS</span><span>Zero Electron</span></div>
+      </div>
+      <div class="hero-visual">
+        <div class="visual-note note-top"><span class="note-line"></span> Native application</div>
+        <div class="hero-workbench" aria-label="Illustrative code editor layout">
+          <div class="workbench-top"><span class="workbench-brand">◈ <b>cube</b></span><span>File&nbsp;&nbsp; Edit&nbsp;&nbsp; Selection&nbsp;&nbsp; View&nbsp;&nbsp; Run</span><span class="window-dots">—　□　×</span></div>
+          <div class="workbench-body"><aside class="workbench-side"><div class="side-label">EXPLORER</div><div class="file-row selected">▾　src</div><div class="file-row indent">◉　main.rs</div><div class="file-row indent">◉　editor.rs</div><div class="file-row indent">◉　terminal.rs</div><div class="file-row">▸　assets</div><div class="file-row">▤　Cargo.toml</div><div class="file-row">▤　README.md</div></aside><div class="workbench-editor"><div class="editor-tab">◉　main.rs <span>×</span></div><div class="editor-code"><div><i>01</i><span class="code-purple">use</span> std::path::Path;</div><div><i>02</i></div><div><i>03</i><span class="code-purple">fn</span> <span class="code-blue">main</span>() {</div><div><i>04</i>　<span class="code-purple">let</span> editor = <span class="code-blue">Cube</span>::new();</div><div><i>05</i>　editor.<span class="code-yellow">open_workspace</span>();</div><div><i>06</i>　<span class="code-green">// stay focused on the work</span></div><div><i>07</i>}</div></div><div class="workbench-terminal"><span>PROBLEMS</span><b>TERMINAL</b><span>OUTPUT</span><small>› cargo run --release<br /><em>Finished release profile · 0.72s</em></small></div></div></div>
+          <div class="workbench-status"><span>⎇ main</span><span>Ln 5, Col 18　·　Spaces: 4　·　Rust</span></div>
         </div>
-        <h1>Code at <span class="gradient-text">native speed.</span></h1>
-        <p class="hero-sub">
-          A lightweight desktop code editor inspired by VS Code, written in pure Rust.
-          Instant startup, ~9 MB core footprint, real PTY terminal, 6 lazy DAP debuggers,
-          built-in file viewers, and opt-in AI &amp; WebView panels.
-        </p>
-        <div class="hero-cta">
-          <a id="primary-download-btn" class="btn btn-primary btn-lg" href="#download">
-            <span id="primary-download-label">Download Cube</span>
-          </a>
-          <a class="btn btn-outline btn-lg" href="https://github.com/rishabh98080/RustCode" target="_blank" rel="noreferrer">
-            View Source on GitHub
-          </a>
-        </div>
-        <div class="hero-stats">
-          <div class="stat">
-            <span class="stat-val">9.1 MB</span>
-            <span class="stat-lbl">Core Benchmark RSS</span>
-          </div>
-          <div class="stat">
-            <span class="stat-val">0.01 ms</span>
-            <span class="stat-lbl">2,000-Line Key Latency</span>
-          </div>
-          <div class="stat">
-            <span class="stat-val">1,860</span>
-            <span class="stat-lbl">Bundled SVG Icons</span>
-          </div>
-          <div class="stat">
-            <span class="stat-val">13+</span>
-            <span class="stat-lbl">Themes + Custom Builder</span>
-          </div>
+        <div class="visual-note note-bottom"><span class="note-square"></span><span>Built for the work, not the spectacle.</span></div>
+      </div>
+    </section>
+
+    <section class="proof-strip" aria-label="Cube highlights">
+      <div class="proof-item"><strong>9.1 <small>MB</small></strong><span>Core benchmark RSS</span></div>
+      <div class="proof-item"><strong>0.01 <small>ms</small></strong><span>2,000-line key latency</span></div>
+      <div class="proof-item"><strong>1,860</strong><span>Bundled SVG icons</span></div>
+      <div class="proof-item"><strong>13<small>+</small></strong><span>Themes and custom builder</span></div>
+      <p class="proof-footnote">Reported project benchmarks. Results vary by machine and workload.</p>
+    </section>
+
+    <section class="section section-features" id="features">
+      <div class="section-heading">
+        <div><span class="section-kicker">THE WORKSPACE</span><h2>Everything in its place.</h2></div>
+        <p>Useful tools, close at hand. A familiar editing flow without turning the interface into a control room.</p>
+      </div>
+      <div class="feature-layout">
+        <article class="feature-card feature-large"><div class="feature-topline"><span class="feature-index">01</span><span class="feature-glyph">⌘</span></div><h3>A real terminal.<br />Not a simulation.</h3><p>Multi-session shell powered by <code>portable-pty</code> and <code>vt100</code>, with clickable links and an integrated workflow.</p><span class="feature-tag">PTY · MULTI-SESSION</span></article>
+        <article class="feature-card"><div class="feature-topline"><span class="feature-index">02</span><span class="feature-glyph">{ }</span></div><h3>Code that reads clearly.</h3><p>Incremental, line-level syntax highlighting with language support across everyday stacks.</p><span class="feature-tag">INCREMENTAL HIGHLIGHTING</span></article>
+        <article class="feature-card"><div class="feature-topline"><span class="feature-index">03</span><span class="feature-glyph">⌁</span></div><h3>Debug when you need it.</h3><p>Six DAP engines are started on demand instead of sitting in memory while you edit.</p><span class="feature-tag">LAZY DAP DEBUGGING</span></article>
+        <article class="feature-card"><div class="feature-topline"><span class="feature-index">04</span><span class="feature-glyph">▤</span></div><h3>More than source files.</h3><p>Preview images, Markdown, CSV, PDF, DOCX, XLSX and PPTX without leaving the editor.</p><span class="feature-tag">BUILT-IN VIEWERS</span></article>
+        <article class="feature-card"><div class="feature-topline"><span class="feature-index">05</span><span class="feature-glyph">◫</span></div><h3>Native browser panel.</h3><p>Uses the operating system WebView instead of bundling another Chromium browser.</p><span class="feature-tag">OS WEBVIEW · DEVTOOLS</span></article>
+        <article class="feature-card"><div class="feature-topline"><span class="feature-index">06</span><span class="feature-glyph">◒</span></div><h3>Your editor, your theme.</h3><p>Thirteen included themes, plus a custom theme builder with live color controls.</p><span class="feature-tag">THEME BUILDER</span></article>
+        <article class="feature-card feature-wide"><div class="wide-copy"><div class="feature-topline"><span class="feature-index">07</span><span class="feature-glyph">✳</span></div><h3>AI is there when you ask.</h3><p>An optional assistant with provider profiles for Gemini, OpenAI, Claude, Ollama and compatible endpoints. Keep it out of the way until you need it.</p><span class="feature-tag">OPT-IN · MULTI-PROVIDER</span></div><div class="ai-mini"><div class="ai-mini-head"><span class="ai-status"></span> Assistant <span class="ai-menu">···</span></div><div class="ai-bubble">Help me understand this function and suggest a simpler version.</div><div class="ai-response"><span class="ai-status"></span><span>Ready when you are.</span></div><div class="ai-input">Ask about your code <b>↗</b></div></div></article>
+      </div>
+    </section>
+
+    <section class="section architecture" id="architecture">
+      <div class="architecture-inner">
+        <div class="architecture-copy"><span class="section-kicker">UNDER THE HOOD</span><h2>Less overhead.<br /><em>More room to work.</em></h2><p>Cube is compiled as a native Rust application. Optional systems are loaded only when you open them, helping keep the idle footprint controlled.</p><a class="text-link" href="https://github.com/rishabh98080/Cube" target="_blank" rel="noreferrer">Read the implementation <span>↗</span></a></div>
+        <div class="architecture-data">
+          <div class="data-row"><div><span class="data-label">Core benchmark RSS</span><strong>9.1 MB</strong></div><div class="data-track"><i style="width:9%"></i></div></div>
+          <div class="data-row"><div><span class="data-label">Full GUI estimate</span><strong>~45–90 MB</strong></div><div class="data-track"><i style="width:22%"></i></div></div>
+          <div class="data-row"><div><span class="data-label">VS Code reference range</span><strong>350–900+ MB</strong></div><div class="data-track"><i style="width:92%"></i></div></div>
+          <p class="data-caveat">Project-reported figures, not a universal benchmark. Actual memory use depends on extensions, files, language services and workload.</p>
+          <div class="architecture-checks"><span>✓ On-demand debuggers</span><span>✓ Optional AI panel</span><span>✓ OS-native WebView</span><span>✓ No bundled Node.js runtime</span></div>
         </div>
       </div>
     </section>
 
-    <!-- Interactive Workspace Preview -->
-    <section id="preview" class="section">
-      <div class="container">
-        <div class="section-head">
-          <h2>Built to look sharp. Engineered to stay light.</h2>
-          <p>Switch themes inside the live preview below — every panel is resizable, lazy-loaded, and distraction-free.</p>
-        </div>
-
-        <div class="theme-switcher" role="group" aria-label="Preview Theme">
-          <button class="pill active" data-theme="dark">Dark+</button>
-          <button class="pill" data-theme="catppuccin">Catppuccin</button>
-          <button class="pill" data-theme="tokyo">Tokyo Night</button>
-          <button class="pill" data-theme="light">Light+</button>
-        </div>
-
-        <div class="editor-mockup" id="editor-mockup" data-theme="dark">
-          <!-- Titlebar -->
-          <div class="mock-titlebar">
-            <div class="mock-menu">
-              <img src="assets/app_logo.svg" alt="" width="16" height="16" />
-              <span>File</span><span>Edit</span><span>Selection</span><span>View</span><span>Run</span><span>Terminal</span><span>Help</span>
-            </div>
-            <div class="mock-island">
-              <span class="island-dot"></span>
-              <span>lldb-dap :12</span>
-              <span class="island-icons">▶ ↷ ↓ ↑ ↻ ■</span>
-            </div>
-            <div class="mock-win-btns">
-              <span>—</span><span>□</span><span>×</span>
-            </div>
-          </div>
-
-          <div class="mock-body">
-            <!-- Activity Bar -->
-            <div class="mock-activity">
-              <span class="act active">▤</span>
-              <span class="act">⌕</span>
-              <span class="act">▷</span>
-              <span class="act">⊞</span>
-              <span class="act bottom">⚙</span>
-            </div>
-
-            <!-- Explorer -->
-            <div class="mock-sidebar">
-              <div class="mock-sidebar-hdr">EXPLORER</div>
-              <div class="mock-tree">
-                <div class="tree-dir">⌄ CUBE</div>
-                <div class="tree-item indent">⌄ src</div>
-                <div class="tree-item indent2 active">main.rs</div>
-                <div class="tree-item indent2">app.rs</div>
-                <div class="tree-item indent2">debugger.rs</div>
-                <div class="tree-item indent2">terminal.rs</div>
-                <div class="tree-item indent2">viewer.rs</div>
-                <div class="tree-item indent">Cargo.toml</div>
-                <div class="tree-item indent">README.md</div>
-              </div>
-            </div>
-
-            <!-- Editor + Terminal -->
-            <div class="mock-main">
-              <div class="mock-tabs">
-                <div class="mock-tab active">main.rs <span>×</span></div>
-                <div class="mock-tab">debugger.rs</div>
-                <div class="mock-tab">README.md</div>
-              </div>
-              <pre class="mock-code"><code><span class="ln"> 1</span> <span class="kw">use</span> eframe::egui;
-<span class="ln"> 2</span>
-<span class="ln"> 3</span> <span class="kw">fn</span> <span class="fn">main</span>() -&gt; eframe::Result&lt;()&gt; {
-<span class="ln"> 4</span>     <span class="cm">// Lazy OS WebView subprocess: zero RAM until opened</span>
-<span class="ln"> 5</span>     <span class="kw">let</span> args: Vec&lt;String&gt; = std::env::args().collect();
-<span class="ln"> 6</span>     <span class="kw">if let</span> Some(pos) = args.iter().position(|a| a == <span class="str">"--browser"</span>) {
-<span class="ln"> 7</span>         <span class="kw">let</span> url = args.get(pos + <span class="num">1</span>).map(String::as_str).unwrap_or(<span class="str">"https://example.com"</span>);
-<span class="ln"> 8</span>         wry_window::run_wry_browser(url)?;
-<span class="ln"> 9</span>         <span class="kw">return</span> Ok(());
-<span class="ln">10</span>     }
-<span class="ln">11</span>
-<span class="ln">12</span>     <span class="kw">let</span> options = eframe::NativeOptions { ..Default::default() };
-<span class="ln">13</span>     eframe::run_native(<span class="str">"Cube"</span>, options, Box::new(|cc| Ok(Box::new(CubeApp::new(cc)))))
-<span class="ln">14</span> }</code></pre>
-              <div class="mock-terminal">
-                <div class="mock-term-hdr">
-                  <span>OUTPUT</span>
-                  <span class="active">TERMINAL</span>
-                </div>
-                <div class="mock-term-body">
-                  <div><span class="prompt">dev@cube:~/project$</span> cargo run --release</div>
-                  <div class="ok">    Finished `release` profile [optimized] in 1.24s</div>
-                  <div>     Running `target/release/cube` — <span class="link">http://localhost:8080</span> (Ctrl+Click → Follow Link)</div>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <div class="mock-statusbar">
-            <span>⎇ main</span>
-            <span>Ln 12, Col 18 &nbsp;·&nbsp; Spaces: 4 &nbsp;·&nbsp; Rust</span>
-          </div>
-        </div>
-
-        <!-- Animated Loader Preview -->
-        <div class="loader-showcase">
-          <img src="assets/poster_loader.gif" alt="Cube animated startup loader" class="loader-gif" />
-          <div class="loader-caption">
-            <h3>Animated Startup Loader</h3>
-            <p>Plays on launch and immediately unloads its textures to <strong>0 MB</strong> so editing stays fast and lean.</p>
-          </div>
-        </div>
+    <section class="section screenshots-section" id="screenshots">
+      <div class="section-heading"><div><span class="section-kicker">THE INTERFACE</span><h2>Quiet by design.</h2></div><p>A clear hierarchy, restrained color and familiar editor conventions. The interface stays out of your way so the code stays in focus.</p></div>
+      <div class="interface-notes">
+        <article><span class="interface-number">01</span><div><h3>Graphite surfaces</h3><p>Neutral dark panels and subtle borders create separation without glowing edges or heavy gradients.</p><div class="swatches"><i style="--swatch:#171717"></i><i style="--swatch:#222222"></i><i style="--swatch:#303030"></i><i style="--swatch:#454545"></i></div></div></article>
+        <article><span class="interface-number">02</span><div><h3>Clear blue accents</h3><p>Blue is reserved for selection, links and primary actions. Syntax colors remain readable and purposeful.</p><div class="swatches"><i style="--swatch:#1684df"></i><i style="--swatch:#55a6e8"></i><i style="--swatch:#8bbde9"></i><i style="--swatch:#8bb89b"></i></div></div></article>
+        <article><span class="interface-number">03</span><div><h3>Light when you want it</h3><p>Light and dark palettes share the same structure, spacing and interaction patterns.</p><div class="theme-pair"><span class="theme-chip theme-dark">Dark+</span><span class="theme-chip theme-light">Light+</span></div></div></article>
       </div>
     </section>
 
-    <!-- Why Cube is Better -->
-    <section id="why-cube" class="section section-alt">
-      <div class="container">
-        <div class="section-head">
-          <h2>Why Cube beats Electron editors</h2>
-          <p>Electron bundles an entire Chromium browser just to draw text. Cube compiles straight to native machine code.</p>
-        </div>
-
-        <div class="compare-grid">
-          <div class="compare-card">
-            <div class="compare-label">Core Benchmark Footprint</div>
-            <div class="bar-group">
-              <div class="bar-row">
-                <span class="bar-name">Cube (pure Rust)</span>
-                <div class="bar-track"><div class="bar-fill cube" style="width: 8%;"></div></div>
-                <span class="bar-val">9.1 MB</span>
-              </div>
-              <div class="bar-row">
-                <span class="bar-name">Cube (full GUI)</span>
-                <div class="bar-track"><div class="bar-fill cube-mid" style="width: 18%;"></div></div>
-                <span class="bar-val">~45–90 MB</span>
-              </div>
-              <div class="bar-row">
-                <span class="bar-name">VS Code (Electron)</span>
-                <div class="bar-track"><div class="bar-fill other" style="width: 92%;"></div></div>
-                <span class="bar-val">350–900+ MB</span>
-              </div>
-            </div>
-          </div>
-
-          <div class="compare-card">
-            <div class="compare-label">Lazy Resource Architecture</div>
-            <ul class="check-list">
-              <li><strong>0 MB idle debuggers</strong> — 6 DAP engines spawn only on Start Debugging.</li>
-              <li><strong>0 MB idle AI panel</strong> — unloaded from memory until enabled in Settings.</li>
-              <li><strong>0 MB idle WebView</strong> — native <code>wry</code> OS WebView runs only when opened.</li>
-              <li><strong>0 MB after splash</strong> — startup GIF textures are freed immediately.</li>
-              <li><strong>Single stripped binary</strong> — fast launch, no Node.js runtime, no Chromium.</li>
-            </ul>
-          </div>
-        </div>
+    <section class="section download-section" id="download">
+      <div class="download-intro">
+        <span class="section-kicker">DOWNLOAD CUBE</span>
+        <h2>Your next editor<br /><em>is one click away.</em></h2>
+        <p id="download-version-text">Choose your platform to get the latest native build. No account required.</p>
+        <div class="download-assurance"><span>✓ Free and open source</span><span>✓ Native desktop builds</span><span>✓ No account required</span></div>
+        <a class="text-link" href="https://github.com/rishabh98080/Cube/releases" target="_blank" rel="noreferrer">Browse all releases and notes <span>↗</span></a>
       </div>
-    </section>
-
-    <!-- Features Grid -->
-    <section id="features" class="section">
-      <div class="container">
-        <div class="section-head">
-          <h2>Everything you need. Nothing you don’t.</h2>
-          <p>Modern editor workflows rebuilt cleanly in Rust with bounded caches and native performance.</p>
-        </div>
-
-        <div class="feature-grid">
-          <article class="feature-card">
-            <div class="feat-icon">⚡</div>
-            <h3>Incremental Highlighting</h3>
-            <p>Line-level cached <code>syntect</code> highlighting with merged layout runs and extension fallbacks for Rust, Python, JS/TS, C/C++, Go, C#, Java, Shell, HTML, CSS, JSON, TOML, YAML, Markdown, and SQL.</p>
-          </article>
-          <article class="feature-card">
-            <div class="feat-icon">🐞</div>
-            <h3>6 Lazy DAP Engines</h3>
-            <p>On-demand support for <code>lldb-dap</code>, <code>dlv-dap</code>, <code>debugpy</code>, <code>js-debug</code>, <code>netcoredbg</code>, and <code>java-debug</code> with a floating <strong>Dynamic Island</strong> control pill.</p>
-          </article>
-          <article class="feature-card">
-            <div class="feat-icon">⌘</div>
-            <h3>Real PTY Terminal</h3>
-            <p>Multi-session integrated shell powered by <code>portable-pty</code> + <code>vt100</code> with URL hover underlines, Ctrl+Click, and right-click <strong>Follow Link</strong>.</p>
-          </article>
-          <article class="feature-card">
-            <div class="feat-icon">🗂</div>
-            <h3>Built-in File Viewers</h3>
-            <p>Open <code>.png</code>, <code>.jpg</code>, <code>.webp</code>, <code>.svg</code> (with zoom), <code>.md</code> rendered preview, <code>.csv</code> table view, <code>.pdf</code>, <code>.docx</code>, <code>.xlsx</code>, and <code>.pptx</code> right inside the editor.</p>
-          </article>
-          <article class="feature-card">
-            <div class="feat-icon">🌐</div>
-            <h3>Native wry WebView</h3>
-            <p>Lightweight browser integration using the OS engine (WebKitGTK, WebView2, WKWebView) with DevTools — zero bundled Chromium.</p>
-          </article>
-          <article class="feature-card">
-            <div class="feat-icon">🎨</div>
-            <h3>13 Themes + Custom Builder</h3>
-            <p>Dark+, Light+, Monokai, Dracula, One Dark Pro, Nord, Solarized, GitHub Dark/Light, Catppuccin, Gruvbox, Tokyo Night, Quiet Light — plus full live color pickers for Custom Themes.</p>
-          </article>
-          <article class="feature-card">
-            <div class="feat-icon">🤖</div>
-            <h3>Opt-In AI Agent</h3>
-            <p>Multi-profile support for Google Gemini, OpenAI, Anthropic Claude, Ollama, and custom OpenAI-compatible endpoints with workspace tool access.</p>
-          </article>
-          <article class="feature-card">
-            <div class="feat-icon">📦</div>
-            <h3>Extensions &amp; .vsix Import</h3>
-            <p>16 built-in language definitions with customizable run commands plus declarative VS Code <code>.vsix</code> metadata import.</p>
-          </article>
-        </div>
+      <div class="download-options">
+        <article class="download-card" data-platform="linux">
+          <div class="download-card-head"><span class="os-symbol">⌁</span><span class="os-name">LINUX</span><span class="os-arch">x86_64</span></div>
+          <h3>Linux</h3><p>For Ubuntu, Debian, Fedora and other distributions.</p>
+          <a class="platform-download" id="dl-primary-linux" href="https://github.com/rishabh98080/Cube/releases/latest"><span class="platform-download-icon">↓</span><span><strong>Download for Linux</strong><small>Choose a package below</small></span><b>↗</b></a>
+          <div class="download-links-label">OTHER PACKAGES</div>
+          <div class="download-links"><a id="dl-deb" href="https://github.com/rishabh98080/Cube/releases/latest">Debian / Ubuntu <span>.deb ↗</span></a><a id="dl-rpm" href="https://github.com/rishabh98080/Cube/releases/latest">Fedora / RHEL <span>.rpm ↗</span></a><a id="dl-linux-tar" href="https://github.com/rishabh98080/Cube/releases/latest">Portable archive <span>.tar.gz ↗</span></a></div>
+          <div class="install-command"><code id="cmd-deb">sudo dpkg -i cube_0.3.0_amd64.deb</code><button class="copy-btn" data-copy="cmd-deb">Copy</button></div>
+        </article>
+        <article class="download-card" data-platform="windows">
+          <div class="download-card-head"><span class="os-symbol">▣</span><span class="os-name">WINDOWS</span><span class="os-arch">x86_64</span></div>
+          <h3>Windows</h3><p>Native build for Windows 10 and Windows 11.</p>
+          <a class="platform-download" id="dl-primary-windows" href="https://github.com/rishabh98080/Cube/releases/latest"><span class="platform-download-icon">↓</span><span><strong>Download for Windows</strong><small>Installer recommended</small></span><b>↗</b></a>
+          <div class="download-links-label">OTHER OPTIONS</div>
+          <div class="download-links"><a id="dl-exe" href="https://github.com/rishabh98080/Cube/releases/latest">Windows installer <span>.exe ↗</span></a><a id="dl-win-zip" href="https://github.com/rishabh98080/Cube/releases/latest">Portable version <span>.zip ↗</span></a></div>
+          <div class="install-command"><code id="cmd-win">Run the downloaded installer</code><button class="copy-btn" data-copy="cmd-win">Copy</button></div>
+        </article>
+        <article class="download-card" data-platform="macos">
+          <div class="download-card-head"><span class="os-symbol">◒</span><span class="os-name">MACOS</span><span class="os-arch">ARM / INTEL</span></div>
+          <h3>macOS</h3><p>Choose the build that matches your Mac processor.</p>
+          <a class="platform-download" id="dl-primary-macos" href="https://github.com/rishabh98080/Cube/releases/latest"><span class="platform-download-icon">↓</span><span><strong>Download for macOS</strong><small>Apple Silicon & Intel</small></span><b>↗</b></a>
+          <div class="download-links-label">CHOOSE YOUR MAC</div>
+          <div class="download-links"><a id="dl-mac-arm" href="https://github.com/rishabh98080/Cube/releases/latest">Apple Silicon <span>ARM64 ↗</span></a><a id="dl-mac-intel" href="https://github.com/rishabh98080/Cube/releases/latest">Intel Mac <span>x86_64 ↗</span></a></div>
+          <div class="install-command"><code id="cmd-mac">Extract the downloaded archive</code><button class="copy-btn" data-copy="cmd-mac">Copy</button></div>
+        </article>
       </div>
+      <p class="download-footnote">Not sure which version to choose? Linux users: .deb for Ubuntu/Debian, .rpm for Fedora, or the portable archive. Mac users: Apple menu → About This Mac shows your chip.</p>
     </section>
-
-    <!-- Download Section -->
-    <section id="download" class="section section-alt">
-      <div class="container">
-        <div class="section-head">
-          <h2>Download Cube</h2>
-          <p id="download-version-text">Grab the latest release for Linux, Windows, and macOS from GitHub Releases.</p>
-        </div>
-
-        <div class="download-grid">
-          <!-- Linux -->
-          <div class="dl-card">
-            <div class="dl-header">
-              <span class="os-tag">Linux</span>
-              <span class="arch">x86_64</span>
-            </div>
-            <h3>Ubuntu, Debian, Fedora &amp; Portable</h3>
-            <p>Includes all 1,860 SVG icons, desktop entry, and application logo.</p>
-            <div class="dl-buttons">
-              <a id="dl-deb" class="btn btn-primary" href="https://github.com/rishabh98080/RustCode/releases/latest">Download .deb</a>
-              <a id="dl-rpm" class="btn btn-outline" href="https://github.com/rishabh98080/RustCode/releases/latest">Download .rpm</a>
-              <a id="dl-linux-tar" class="btn btn-ghost" href="https://github.com/rishabh98080/RustCode/releases/latest">Portable .tar.gz</a>
-            </div>
-            <div class="cmd-box">
-              <code id="cmd-deb">sudo dpkg -i cube_0.1.0_amd64.deb</code>
-              <button class="copy-btn" data-copy="cmd-deb" title="Copy command">Copy</button>
-            </div>
-          </div>
-
-          <!-- Windows -->
-          <div class="dl-card">
-            <div class="dl-header">
-              <span class="os-tag">Windows</span>
-              <span class="arch">x86_64</span>
-            </div>
-            <h3>Windows 10 &amp; 11</h3>
-            <p>Native MSVC executable using WebView2 for lightweight browser preview.</p>
-            <div class="dl-buttons">
-              <a id="dl-exe" class="btn btn-primary" href="https://github.com/rishabh98080/RustCode/releases/latest">Download .exe</a>
-              <a id="dl-win-zip" class="btn btn-outline" href="https://github.com/rishabh98080/RustCode/releases/latest">Portable .zip</a>
-            </div>
-            <div class="cmd-box">
-              <code id="cmd-win">.\cube.exe</code>
-              <button class="copy-btn" data-copy="cmd-win" title="Copy command">Copy</button>
-            </div>
-          </div>
-
-          <!-- macOS -->
-          <div class="dl-card">
-            <div class="dl-header">
-              <span class="os-tag">macOS</span>
-              <span class="arch">Apple Silicon / Intel</span>
-            </div>
-            <h3>macOS 12+</h3>
-            <p>Native macOS builds powered by WKWebView and Metal-accelerated rendering.</p>
-            <div class="dl-buttons">
-              <a id="dl-mac-arm" class="btn btn-primary" href="https://github.com/rishabh98080/RustCode/releases/latest">Apple Silicon (.tar.gz)</a>
-              <a id="dl-mac-intel" class="btn btn-outline" href="https://github.com/rishabh98080/RustCode/releases/latest">Intel (.tar.gz)</a>
-            </div>
-            <div class="cmd-box">
-              <code id="cmd-mac">tar -xzf cube-0.1.0-aarch64-apple-darwin.tar.gz</code>
-              <button class="copy-btn" data-copy="cmd-mac" title="Copy command">Copy</button>
-            </div>
-          </div>
-        </div>
-
-        <p class="dl-note">
-          Prefer building from source? Run <code>cargo build --release</code> ·
-          <a href="https://github.com/rishabh98080/RustCode/releases" target="_blank" rel="noreferrer">View all releases on GitHub →</a>
-        </p>
-      </div>
-    </section>
-
-    <!-- Shortcuts -->
-    <section id="shortcuts" class="section">
-      <div class="container">
-        <div class="section-head">
-          <h2>Familiar shortcuts from day one</h2>
-          <p>Zero relearning required if you come from VS Code.</p>
-        </div>
-        <div class="shortcuts-grid">
-          <div class="sc-item"><kbd>Ctrl+Shift+P</kbd><span>Command Palette</span></div>
-          <div class="sc-item"><kbd>Ctrl+P</kbd><span>Quick Open File</span></div>
-          <div class="sc-item"><kbd>Ctrl+G</kbd><span>Go to Line</span></div>
-          <div class="sc-item"><kbd>Ctrl+B</kbd><span>Toggle Explorer</span></div>
-          <div class="sc-item"><kbd>Ctrl+`</kbd><span>Toggle Terminal</span></div>
-          <div class="sc-item"><kbd>Ctrl+Shift+D</kbd><span>Run &amp; Debug</span></div>
-          <div class="sc-item"><kbd>Ctrl+Shift+L</kbd><span>Toggle AI Panel</span></div>
-          <div class="sc-item"><kbd>Ctrl+,</kbd><span>Open Settings</span></div>
-          <div class="sc-item"><kbd>Ctrl+F / H</kbd><span>Find &amp; Replace</span></div>
-          <div class="sc-item"><kbd>Ctrl+/</kbd><span>Toggle Line Comment</span></div>
-          <div class="sc-item"><kbd>F5</kbd><span>Run Active File</span></div>
-          <div class="sc-item"><kbd>Ctrl+Scroll</kbd><span>Zoom UI Scale</span></div>
-        </div>
-      </div>
-    </section>
+    <section class="section shortcuts-section" id="shortcuts"><div class="section-heading"><div><span class="section-kicker">STAY IN FLOW</span><h2>Familiar from day one.</h2></div><p>Keyboard shortcuts for common editor actions.</p></div><div class="shortcuts-list"><div><span>Command Palette</span><kbd>Ctrl</kbd><b>+</b><kbd>Shift</kbd><b>+</b><kbd>P</kbd></div><div><span>Quick Open File</span><kbd>Ctrl</kbd><b>+</b><kbd>P</kbd></div><div><span>Toggle Explorer</span><kbd>Ctrl</kbd><b>+</b><kbd>B</kbd></div><div><span>Toggle Terminal</span><kbd>Ctrl</kbd><b>+</b><kbd>`</kbd></div><div><span>Run &amp; Debug</span><kbd>Ctrl</kbd><b>+</b><kbd>Shift</kbd><b>+</b><kbd>D</kbd></div><div><span>Toggle AI Panel</span><kbd>Ctrl</kbd><b>+</b><kbd>Shift</kbd><b>+</b><kbd>L</kbd></div><div><span>Open Settings</span><kbd>Ctrl</kbd><b>+</b><kbd>,</kbd></div><div><span>Run Active File</span><kbd>F5</kbd></div></div></section>
   </main>
 
-  <footer class="footer">
-    <div class="container footer-inner">
-      <div class="brand">
-        <img src="assets/app_logo.svg" alt="Cube Logo" width="22" height="22" />
-        <span>Cube</span>
-      </div>
-      <p class="footer-note">Built in pure Rust. Open source on GitHub.</p>
-      <div class="footer-links">
-        <a href="https://github.com/rishabh98080/RustCode" target="_blank" rel="noreferrer">Source</a>
-        <a href="https://github.com/rishabh98080/RustCode/releases" target="_blank" rel="noreferrer">Releases</a>
-        <a href="https://github.com/rishabh98080/RustCode/issues" target="_blank" rel="noreferrer">Issues</a>
-      </div>
-    </div>
-  </footer>
-
-  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <footer class="site-footer"><div class="footer-main"><a class="brand" href="#top"><img src="assets/app_logo.svg" alt="" /><span>cube</span></a><p>Native by design. Open source by nature.</p><div class="footer-links"><a href="https://github.com/rishabh98080/Cube" target="_blank" rel="noreferrer">GitHub ↗</a><a href="https://github.com/rishabh98080/Cube/releases" target="_blank" rel="noreferrer">Releases ↗</a><a href="https://github.com/rishabh98080/Cube/issues" target="_blank" rel="noreferrer">Report an issue ↗</a></div></div><div class="footer-bottom"><span>© <span id="year"></span> Cube</span><span>Built with Rust.</span></div></footer>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
   <script src="script.js"></script>
 </body>
 </html>

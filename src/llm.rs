@@ -348,22 +348,22 @@ impl LlmPanel {
                 for msg in &mut self.messages {
                     if msg.role == "user" {
                         let bubble_fill = if palette.is_dark {
-                            egui::Color32::from_rgb(38, 44, 54)
+                            egui::Color32::from_rgb(34, 39, 48)
                         } else {
                             palette.hover_bg
                         };
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
                             egui::Frame::new()
                                 .fill(bubble_fill)
-                                .stroke(Stroke::new(1.0, palette.border))
-                                .inner_margin(egui::Margin::symmetric(10, 7))
-                                .corner_radius(CornerRadius::same(8))
+                                .stroke(Stroke::new(1.0, palette.accent.linear_multiply(0.35)))
+                                .inner_margin(egui::Margin::symmetric(12, 8))
+                                .corner_radius(CornerRadius::same(12))
                                 .show(ui, |ui| {
-                                    ui.set_max_width((panel_w * 0.86).max(120.0));
+                                    ui.set_max_width((panel_w * 0.84).max(120.0));
                                     ui.with_layout(egui::Layout::left_to_right(egui::Align::Min), |ui| {
                                         ui.add(
                                             egui::Label::new(
-                                                RichText::new(&msg.content).color(palette.text_bright),
+                                                RichText::new(&msg.content).size(13.5).color(palette.text_bright),
                                             )
                                             .wrap(),
                                         );
@@ -384,32 +384,45 @@ impl LlmPanel {
                         }
                         render_error_card(ui, &msg.content, palette);
                     } else {
-                        if !msg.steps.is_empty() {
-                            render_steps_timeline(
-                                ui,
-                                &mut msg.steps,
-                                &mut msg.steps_expanded,
-                                palette,
-                                icon_pack,
-                                &mut action,
-                            );
-                            ui.add_space(6.0);
-                        }
-                        render_assistant_markdown(ui, &msg.content, palette, icon_pack, &mut action);
+                        let resp_frame = egui::Frame::new()
+                            .fill(palette.card_bg.linear_multiply(0.55))
+                            .inner_margin(egui::Margin::symmetric(10, 8))
+                            .corner_radius(CornerRadius::same(8))
+                            .show(ui, |ui| {
+                                ui.set_width((panel_w - 20.0).max(120.0));
+                                if !msg.steps.is_empty() {
+                                    render_steps_timeline(
+                                        ui,
+                                        &mut msg.steps,
+                                        &mut msg.steps_expanded,
+                                        palette,
+                                        icon_pack,
+                                        &mut action,
+                                    );
+                                    ui.add_space(6.0);
+                                }
+                                render_assistant_markdown(ui, &msg.content, palette, icon_pack, &mut action);
 
-                        if !msg.modified_files.is_empty() {
-                            ui.add_space(4.0);
-                            render_modified_files_strip(ui, &msg.modified_files, palette, icon_pack, &mut action);
-                        }
+                                if !msg.modified_files.is_empty() {
+                                    ui.add_space(4.0);
+                                    render_modified_files_strip(ui, &msg.modified_files, palette, icon_pack, &mut action);
+                                }
 
-                        ui.horizontal(|ui| {
-                            if icon_btn(ui, icon_pack, UiIcon::Copy, "Copy response", palette.text_muted, 12.0) {
-                                ui.ctx().copy_text(msg.content.clone());
-                            }
-                            if icon_btn(ui, icon_pack, UiIcon::Insert, "Insert into editor", palette.text_muted, 12.0) {
-                                action = Some(LlmAction::InsertIntoEditor(extract_code_or_all(&msg.content)));
-                            }
-                        });
+                                ui.add_space(4.0);
+                                ui.horizontal(|ui| {
+                                    if icon_btn(ui, icon_pack, UiIcon::Copy, "Copy response", palette.text_muted, 12.0) {
+                                        ui.ctx().copy_text(msg.content.clone());
+                                    }
+                                    if icon_btn(ui, icon_pack, UiIcon::Insert, "Insert into editor", palette.text_muted, 12.0) {
+                                        action = Some(LlmAction::InsertIntoEditor(extract_code_or_all(&msg.content)));
+                                    }
+                                });
+                            });
+                        ui.painter().vline(
+                            resp_frame.response.rect.left() + 1.0,
+                            resp_frame.response.rect.y_range(),
+                            Stroke::new(2.0, palette.accent.linear_multiply(0.75)),
+                        );
                     }
                     ui.add_space(10.0);
                 }

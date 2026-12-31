@@ -148,10 +148,8 @@ impl ThemeKind {
     pub fn recommended_icon_theme(&self) -> crate::icons::IconThemeKind {
         use crate::icons::IconThemeKind;
         match self {
-            ThemeKind::DarkPlus | ThemeKind::GitHubDark | ThemeKind::OneDarkPro => IconThemeKind::Seti,
-            ThemeKind::Dracula | ThemeKind::CatppuccinMocha | ThemeKind::TokyoNight | ThemeKind::Monokai | ThemeKind::GruvboxDark => IconThemeKind::Material,
-            ThemeKind::LightPlus | ThemeKind::GitHubLight | ThemeKind::QuietLight | ThemeKind::Nord | ThemeKind::SolarizedDark => IconThemeKind::Minimal,
-            ThemeKind::Custom => IconThemeKind::Seti,
+            ThemeKind::LightPlus | ThemeKind::GitHubLight | ThemeKind::QuietLight => IconThemeKind::Minimal,
+            _ => IconThemeKind::Seti,
         }
     }
 

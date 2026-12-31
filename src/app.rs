@@ -152,7 +152,7 @@ impl CubeApp {
             explorer.set_root(cwd);
         }
 
-        let mut app = Self {
+        let app = Self {
             llm: settings.enable_llm_panel.then(LlmPanel::default),
             show_llm_panel: settings.enable_llm_panel,
             browser: settings.enable_browser_panel.then(WebPreviewPanel::default),
@@ -1029,21 +1029,6 @@ impl CubeApp {
                         ) {
                             self.show_sidebar = !self.show_sidebar;
                         }
-                        if icon_btn(
-                            ui,
-                            &self.icon_pack,
-                            UiIcon::Extensions,
-                            "Extensions (Ctrl+Shift+X)",
-                            if self.show_sidebar && self.side_view == SideView::Extensions {
-                                palette.accent
-                            } else {
-                                palette.text_muted
-                            },
-                            13.0,
-                        ) {
-                            self.show_sidebar = true;
-                            self.side_view = SideView::Extensions;
-                        }
                         // Drag or double-click empty title bar gap to move or maximize/restore window
                         let empty_gap = ui.available_rect_before_wrap();
                         if empty_gap.width() > 8.0 {
@@ -1121,22 +1106,6 @@ impl CubeApp {
                         } else {
                             self.show_sidebar = true;
                             self.side_view = SideView::Debug;
-                        }
-                    }
-
-                    if activity_icon_button(
-                        ui,
-                        &self.icon_pack,
-                        UiIcon::Extensions,
-                        self.show_sidebar && self.side_view == SideView::Extensions,
-                        "Extensions & .vsix Import (Ctrl+Shift+X)",
-                        palette,
-                    ) {
-                        if self.show_sidebar && self.side_view == SideView::Extensions {
-                            self.show_sidebar = false;
-                        } else {
-                            self.show_sidebar = true;
-                            self.side_view = SideView::Extensions;
                         }
                     }
 
@@ -1974,15 +1943,12 @@ impl CubeApp {
             self.bottom_tab = BottomTab::Output;
         }
         if let Some(url) = self.terminal.open_url_requested.take() {
-            if self.settings.enable_browser_panel {
-                let browser = self.browser.get_or_insert_with(WebPreviewPanel::default);
-                browser.navigate(&url, true, ctx.clone());
-                self.show_browser_panel = true;
-                self.show_settings_view = false;
-            } else {
-                let _ = Command::new("xdg-open").arg(&url).spawn();
-                self.set_toast(format!("Opened link externally: {}", url));
-            }
+            let browser = self.browser.get_or_insert_with(WebPreviewPanel::default);
+            self.settings.enable_browser_panel = true;
+            browser.navigate(&url, true, ctx.clone());
+            browser.open_in_wry(&url);
+            self.show_browser_panel = true;
+            self.show_settings_view = false;
         }
     }
 
@@ -2591,6 +2557,17 @@ impl CubeApp {
                                     changed |= ui
                                         .checkbox(&mut self.settings.clear_output_on_run, "Clear output before run")
                                         .changed();
+                                },
+                            );
+                        }
+                        if row_matches("Language Mappings Runner Extensions", "rust python js ts c cpp go java sh html css json toml yaml md sql") {
+                            setting_row(
+                                ui,
+                                "Runner",
+                                "Language Mappings & Extensions",
+                                "Enable/disable languages, customize run commands, or import VS Code .vsix metadata.",
+                                &mut |ui| {
+                                    self.render_extensions_panel(ui, palette);
                                 },
                             );
                         }
@@ -3484,10 +3461,39 @@ impl CubeApp {
                     return;
                 }
 
-        // Built-in rich previewer for Images, PDF, DOCX, XLSX, PPTX, MD, CSV, HTML
+                // Built-in rich previewer for Images, SVG (Source/Preview), PDF, DOCX, XLSX, PPTX, MD, CSV & unsupported guards
                 if let Some(tab) = self.tabs.get(self.active_tab) {
+                    if let Some(reason) = &tab.unsupported_reason {
+                        egui::Frame::new().inner_margin(egui::Margin::same(32)).show(ui, |ui| {
+                            ui.vertical_centered(|ui| {
+                                ui.add_space(40.0);
+                                ui.label(
+                                    RichText::new("Can't read this format")
+                                        .size(20.0)
+                                        .strong()
+                                        .color(palette.text_bright),
+                                );
+                                ui.add_space(8.0);
+                                ui.label(RichText::new(&tab.title).strong().color(palette.accent));
+                                ui.add_space(6.0);
+                                ui.add(
+                                    egui::Label::new(RichText::new(reason).color(palette.text_muted)).wrap(),
+                                );
+                            });
+                        });
+                        return;
+                    }
                     let ext = tab.extension().map(|s| s.to_ascii_lowercase()).unwrap_or_default();
-                    let is_img = BuiltinViewer::is_image_ext(&ext);
+                    if ext == "svg" {
+                        BuiltinViewer::render_segmented_toggle(ui, &mut self.preview_active_file, "SVG Preview", palette);
+                        if self.preview_active_file {
+                            if let Some(path) = tab.path.clone() {
+                                self.viewer.render_image(ui, ctx, &path, palette);
+                                return;
+                            }
+                        }
+                    }
+                    let is_img = ext != "svg" && BuiltinViewer::is_image_ext(&ext);
                     let is_office_or_pdf = matches!(ext.as_str(), "pdf" | "docx" | "xlsx" | "pptx");
                     let is_md_or_csv = matches!(ext.as_str(), "md" | "markdown" | "csv");
                     if is_img || is_office_or_pdf {
@@ -3495,24 +3501,14 @@ impl CubeApp {
                             if is_img {
                                 self.viewer.render_image(ui, ctx, &path, palette);
                             } else {
-                                BuiltinViewer::render_document(ui, &path, palette);
+                                self.viewer.render_document(ui, ctx, &path, palette);
                             }
                             return;
                         }
                     }
                     if is_md_or_csv {
-                        ui.horizontal(|ui| {
-                            let lbl = if self.preview_active_file {
-                                "Edit Source"
-                            } else if ext == "csv" {
-                                "Table Preview"
-                            } else {
-                                "Markdown Preview"
-                            };
-                            if ui.small_button(lbl).clicked() {
-                                self.preview_active_file = !self.preview_active_file;
-                            }
-                        });
+                        let preview_lbl = if ext == "csv" { "Table Preview" } else { "Markdown Preview" };
+                        BuiltinViewer::render_segmented_toggle(ui, &mut self.preview_active_file, preview_lbl, palette);
                         if self.preview_active_file {
                             if ext == "csv" {
                                 BuiltinViewer::render_csv(ui, &tab.content, palette);
@@ -3532,7 +3528,9 @@ impl CubeApp {
                 let word_wrap = self.settings.word_wrap;
                 let is_dark = palette.is_dark;
                 let highlighter = &self.highlighter;
-                let tab = &mut self.tabs[active_idx];
+                let Some(tab) = self.tabs.get_mut(active_idx) else {
+                    return;
+                };
 
                 let syntax_name = self
                     .extensions
@@ -4494,7 +4492,7 @@ impl eframe::App for CubeApp {
                     self.pending_dialog = None;
                 }
                 Err(std::sync::mpsc::TryRecvError::Empty) => {
-                    ctx.request_repaint_after(std::time::Duration::from_millis(80));
+                    ctx.request_repaint_after(std::time::Duration::from_millis(16));
                 }
             }
         }

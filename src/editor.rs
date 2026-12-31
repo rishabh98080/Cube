@@ -2,6 +2,19 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+pub const MAX_TEXT_FILE_BYTES: u64 = 2_000_000;
+
+pub fn is_unsupported_binary_ext(ext: &str) -> bool {
+    matches!(
+        ext,
+        "mp4" | "mkv" | "avi" | "mov" | "webm" | "flv" | "wmv" | "m4v"
+            | "mp3" | "wav" | "flac" | "ogg" | "m4a" | "aac" | "opus"
+            | "zip" | "tar" | "gz" | "xz" | "bz2" | "7z" | "rar" | "deb" | "rpm" | "iso"
+            | "so" | "dll" | "exe" | "bin" | "o" | "a" | "wasm" | "class" | "pyc"
+            | "ttf" | "otf" | "woff" | "woff2"
+    )
+}
+
 #[derive(Debug, Clone)]
 pub struct EditorTab {
     pub id: u64,
@@ -12,6 +25,7 @@ pub struct EditorTab {
     pub cursor_line: usize,
     pub cursor_col: usize,
     pub breakpoints: BTreeSet<usize>,
+    pub unsupported_reason: Option<String>,
 }
 
 impl EditorTab {
@@ -25,17 +39,76 @@ impl EditorTab {
             cursor_line: 1,
             cursor_col: 1,
             breakpoints: BTreeSet::new(),
+            unsupported_reason: None,
         }
     }
 
     pub fn from_file(id: u64, path: PathBuf) -> Result<Self, String> {
-        let bytes = fs::read(&path).map_err(|e| format!("Failed to open {}: {}", path.display(), e))?;
-        let content = String::from_utf8(bytes)
-            .unwrap_or_else(|e| String::from_utf8_lossy(&e.into_bytes()).to_string());
         let title = path
             .file_name()
             .map(|n| n.to_string_lossy().to_string())
             .unwrap_or_else(|| "file".to_string());
+        let ext = path
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(|s| s.to_ascii_lowercase())
+            .unwrap_or_default();
+        let file_size = fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+
+        // Guard videos, audio, archives, binaries — never read them into RAM!
+        if is_unsupported_binary_ext(&ext) {
+            let mb = file_size as f64 / (1024.0 * 1024.0);
+            return Ok(Self {
+                id,
+                path: Some(path),
+                title,
+                content: String::new(),
+                saved_content: String::new(),
+                cursor_line: 1,
+                cursor_col: 1,
+                breakpoints: BTreeSet::new(),
+                unsupported_reason: Some(format!(
+                    "Can't read this format (.{ext}, {mb:.2} MB). Video, audio, archive, and binary files are skipped to keep Cube fast and prevent crashes."
+                )),
+            });
+        }
+
+        // Raster images & Office/PDF documents are rendered directly by BuiltinViewer from disk
+        if matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "webp" | "gif" | "pdf" | "docx" | "xlsx" | "pptx") {
+            return Ok(Self {
+                id,
+                path: Some(path),
+                title,
+                content: String::new(),
+                saved_content: String::new(),
+                cursor_line: 1,
+                cursor_col: 1,
+                breakpoints: BTreeSet::new(),
+                unsupported_reason: None,
+            });
+        }
+
+        // Guard huge text/unknown files (> 2 MB) to prevent freezes/OOM
+        if file_size > MAX_TEXT_FILE_BYTES {
+            let mb = file_size as f64 / (1024.0 * 1024.0);
+            return Ok(Self {
+                id,
+                path: Some(path),
+                title,
+                content: String::new(),
+                saved_content: String::new(),
+                cursor_line: 1,
+                cursor_col: 1,
+                breakpoints: BTreeSet::new(),
+                unsupported_reason: Some(format!(
+                    "Can't open this file ({mb:.2} MB exceeds the 2.00 MB text editor safety limit)."
+                )),
+            });
+        }
+
+        let bytes = fs::read(&path).map_err(|e| format!("Failed to open {}: {}", path.display(), e))?;
+        let content = String::from_utf8(bytes)
+            .unwrap_or_else(|e| String::from_utf8_lossy(&e.into_bytes()).to_string());
         Ok(Self {
             id,
             path: Some(path),
@@ -45,6 +118,7 @@ impl EditorTab {
             cursor_line: 1,
             cursor_col: 1,
             breakpoints: BTreeSet::new(),
+            unsupported_reason: None,
         })
     }
 

@@ -973,7 +973,7 @@ dependencies = [
 
 [[package]]
 name = "cube"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "directories",
  "eframe",
@@ -2294,10 +2294,13 @@ dependencies = [
  "byteorder-lite",
  "color_quant",
  "gif 0.14.2",
+ "image-webp",
  "moxcms",
  "num-traits",
  "png 0.18.1",
  "tiff",
+ "zune-core 0.5.6",
+ "zune-jpeg 0.5.19",
 ]
 
 [[package]]

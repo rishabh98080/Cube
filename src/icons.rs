@@ -11,25 +11,19 @@ use std::path::{Path, PathBuf};
 pub enum IconThemeKind {
     #[default]
     Seti,
-    Material,
     Minimal,
 }
 
 impl IconThemeKind {
     pub fn label(&self) -> &'static str {
         match self {
-            IconThemeKind::Seti => "vscode-icons (SVG Pack)",
-            IconThemeKind::Material => "Material Icon Theme",
-            IconThemeKind::Minimal => "Minimal Monochrome",
+            IconThemeKind::Seti => "VS Code Icons (SVG Pack)",
+            IconThemeKind::Minimal => "OS / System Icon Pack",
         }
     }
 
     pub fn all() -> &'static [IconThemeKind] {
-        &[
-            IconThemeKind::Seti,
-            IconThemeKind::Material,
-            IconThemeKind::Minimal,
-        ]
+        &[IconThemeKind::Seti, IconThemeKind::Minimal]
     }
 }
 
@@ -1144,12 +1138,16 @@ impl StartupSplash {
             return true;
         }
 
-        let current_delay = self.frames[self.frame_idx].1;
+        let Some((tex, current_delay)) = self.frames.get(self.frame_idx) else {
+            return true;
+        };
+        let current_delay = *current_delay;
+        let tex_id = tex.id();
         if self.last_switch.elapsed() >= current_delay {
             self.frame_idx = (self.frame_idx + 1) % self.frames.len();
             self.last_switch = std::time::Instant::now();
         }
-        ctx.request_repaint_after(self.frames[self.frame_idx].1.min(std::time::Duration::from_millis(33)));
+        ctx.request_repaint_after(current_delay.min(std::time::Duration::from_millis(33)));
 
         let screen = ctx.screen_rect();
         egui::Area::new(egui::Id::new("cube_startup_splash"))
@@ -1168,9 +1166,8 @@ impl StartupSplash {
                     draw_w = draw_h * self.aspect;
                 }
                 let img_rect = Rect::from_center_size(rect.center(), Vec2::new(draw_w, draw_h));
-                let tex = &self.frames[self.frame_idx].0;
                 ui.painter().image(
-                    tex.id(),
+                    tex_id,
                     img_rect,
                     Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
                     Color32::WHITE,
